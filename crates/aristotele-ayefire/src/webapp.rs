@@ -186,6 +186,14 @@ body.dev-on .dev-only{display:block!important}
 @keyframes arPulse{0%,100%{opacity:1}50%{opacity:.65}}
 .meter{height:8px;background:var(--panel2);border-radius:999px;overflow:hidden;border:1px solid var(--line)}
 .meter>span{display:block;height:100%;background:var(--accent);transition:width .2s}
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px;margin:12px 0}
+.kpi-card{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px}
+.kpi-val{font-size:1.45rem;font-weight:800;letter-spacing:-.02em;margin:2px 0}
+.split-bar{display:flex;height:12px;border-radius:999px;overflow:hidden;border:1px solid var(--line);background:var(--panel2);margin:8px 0}
+.split-bar>span{display:block;height:100%;transition:width .25s}
+.tel-table{width:100%;border-collapse:collapse;font-size:12px}
+.tel-table th,.tel-table td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left}
+.tel-table th{color:var(--muted);font-weight:600}
 
 .att-strip{display:none;align-items:center;gap:8px;padding:6px 10px;background:var(--panel2);border:1px solid var(--line);border-radius:11px;margin-bottom:8px}
 .att-strip.show{display:flex}
@@ -287,6 +295,7 @@ pre.code{background:var(--bg);border:1px solid var(--line);border-radius:10px;pa
       <div class="tb-right">
         <button type="button" class="pill good" id="net-status-pill" style="cursor:pointer" title="Live connectivity &amp; offline continuity (click to simulate offline cutover)">Online · Hybrid Ready</button>
         <span class="pill good" id="top-privacy-pill" title="Percentage of turns kept completely private on-device">100% On-Device</span>
+        <button type="button" class="pill good" id="top-savings-pill" style="cursor:pointer" title="Open live Hybrid Savings &amp; BigQuery Telemetry Dashboard">$0.00 saved</button>
         <button class="pill accent" id="top-model-pill" onclick="showView('models')" style="cursor:pointer" title="Configure Firebase Hybrid &amp; AI Models">Offline Mode</button>
         <div class="theme-dots" id="top-theme-dots" title="Switch Theme"></div>
         <button class="btn sm" onclick="exportCurrentChat()" title="Export active conversation as Markdown">Export .md</button>
@@ -574,6 +583,7 @@ pre.code{background:var(--bg);border:1px solid var(--line);border-radius:10px;pa
           <button type="button" class="subtab active" role="tab" aria-selected="true" data-modtab="quick">Quick Cloud &amp; Free</button>
           <button type="button" class="subtab" role="tab" aria-selected="false" data-modtab="ondevice">On-Device &amp; LAN</button>
           <button type="button" class="subtab" role="tab" aria-selected="false" data-modtab="catalog">Model Catalog</button>
+          <button type="button" class="subtab" role="tab" aria-selected="false" data-modtab="telemetry">Savings &amp; Telemetry</button>
           <button type="button" class="subtab" role="tab" aria-selected="false" data-modtab="all">All 25 Providers</button>
         </div>
 
@@ -781,6 +791,75 @@ pre.code{background:var(--bg);border:1px solid var(--line);border-radius:10px;pa
           </div>
           <div id="hf-catalog-grid" class="grid"></div>
         </div>
+        </div>
+
+        <div id="mod-telemetry" class="subpanel">
+          <div class="card" id="telemetry-dashboard-card" style="margin-bottom:16px">
+            <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+              <div>
+                <strong>Hybrid Cost Savings &amp; BigQuery Telemetry Sink</strong>
+                <div class="muted" style="font-size:12px">Live turn accounting for on-device Nano / Engram savings vs Gemini Cloud, ADK-Rust Cloud Run sink, Firestore user telemetry, and <code>ailogic-74fae.aristotele_prod.agent_events</code>.</div>
+              </div>
+              <span class="pill good" id="tel-sink-pill">Local + Firestore Ready</span>
+            </div>
+            <div class="kpi-grid">
+              <div class="kpi-card">
+                <div class="muted">On-Device Privacy</div>
+                <div class="kpi-val" id="kpi-privacy">100%</div>
+                <div class="muted" id="kpi-privacy-sub">0 local / 0 total turns</div>
+              </div>
+              <div class="kpi-card">
+                <div class="muted">Est. Cloud Cost Saved</div>
+                <div class="kpi-val" id="kpi-savings">$0.0000</div>
+                <div class="muted" id="kpi-tokens-sub">0 tokens kept local</div>
+              </div>
+              <div class="kpi-card">
+                <div class="muted">Avg Latency Split</div>
+                <div class="kpi-val" id="kpi-latency">0 ms</div>
+                <div class="muted" id="kpi-latency-sub">Local 0ms vs Cloud 0ms</div>
+              </div>
+              <div class="kpi-card">
+                <div class="muted">Telemetry Events</div>
+                <div class="kpi-val" id="kpi-bq-count">0</div>
+                <div class="muted" id="kpi-bq-sub">ailogic-74fae BigQuery schema</div>
+              </div>
+            </div>
+            <div>
+              <div class="row" style="justify-content:space-between;font-size:12px">
+                <span>Routing Split (On-Device / Engram Cache / Cloud)</span>
+                <span class="muted" id="split-legend">On-Device 0 · Engram 0 · Cloud 0</span>
+              </div>
+              <div class="split-bar">
+                <span id="split-ondevice" style="width:100%;background:var(--good)"></span>
+                <span id="split-engram" style="width:0%;background:var(--accent)"></span>
+                <span id="split-cloud" style="width:0%;background:var(--info)"></span>
+              </div>
+            </div>
+            <div class="grid two" style="margin-top:10px">
+              <div>
+                <label>ADK-Rust / Cloud Run Service URL</label>
+                <input class="inp" id="adk-endpoint-url" placeholder="http://127.0.0.1:8085">
+              </div>
+              <div style="display:flex;align-items:flex-end">
+                <label class="row" style="gap:6px;margin:0 0 8px 0"><input type="checkbox" id="adk-auto-sync" style="width:auto"> Auto-stream turns to ADK / BigQuery endpoint</label>
+              </div>
+            </div>
+            <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px">
+              <button type="button" class="btn sm primary" id="btn-tel-ping">Ping ADK Loop</button>
+              <button type="button" class="btn sm" id="btn-tel-sync-adk">Push to ADK / BigQuery</button>
+              <button type="button" class="btn sm" id="btn-tel-sync-fs">Sync to Firestore</button>
+              <button type="button" class="btn sm" id="btn-tel-export-bq">Export BigQuery NDJSON</button>
+              <button type="button" class="btn sm" id="btn-tel-copy-bq">Copy bq load Cmd</button>
+              <button type="button" class="btn sm danger" id="btn-tel-clear">Reset Local Log</button>
+            </div>
+            <div id="tel-out" class="muted" style="margin-top:8px;font-size:12px">Ready. Chat or run the 60s Judge Tour to populate live savings &amp; BigQuery telemetry rows.</div>
+            <div style="overflow-x:auto;margin-top:12px">
+              <table class="tel-table">
+                <thead><tr><th>Time</th><th>Source</th><th>Model</th><th>Latency</th><th>Status</th><th>Saved</th></tr></thead>
+                <tbody id="tel-events-body"><tr><td colspan="6" class="muted">No turns recorded yet.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
         </div>
 
         <div id="mod-all" class="subpanel">
@@ -1025,7 +1104,11 @@ let S = {
   online: typeof navigator !== 'undefined' ? navigator.onLine !== false : true,
   simOffline: localStorage.getItem('aristotele_sim_offline') === '1',
   offlineQueue: [],
-  tour: { dismissed: false, done: { 1: false, 2: false, 3: false } }
+  tour: { dismissed: false, done: { 1: false, 2: false, 3: false } },
+  telemetryEvents: [],
+  adkUrl: localStorage.getItem('aristotele_adk_url') || 'http://127.0.0.1:8085',
+  adkAutoSync: localStorage.getItem('aristotele_adk_autosync') === '1',
+  adkRemoteSummary: null
 };
 
 let FB_MOD = null;
@@ -1824,7 +1907,10 @@ function switchSubtab(viewSel, tabSelector, prefix, name, btn) {
   if (target) target.classList.add('active');
 }
 function showMemTab(name, btn) { switchSubtab('#view-memory', '.subtab', 'mem-', name, btn); }
-function showModelsTab(name, btn) { switchSubtab('#view-models', '.subtab', 'mod-', name, btn); }
+function showModelsTab(name, btn) {
+  switchSubtab('#view-models', '.subtab', 'mod-', name, btn);
+  if (name === 'telemetry') renderTelemetryDashboard();
+}
 function showAppsTab(name, btn) { switchSubtab('#view-apps', '.subtab', 'app-', name, btn); }
 
 function renderHeaderState() {
@@ -2067,6 +2153,259 @@ async function runJudgeTourStep(step) {
   } finally {
     TOUR_BUSY = false;
   }
+}
+
+// --- HYBRID SAVINGS & BIGQUERY TELEMETRY DASHBOARD ---
+const TEL_TOKENS_PER_TURN = 850;
+const TEL_CLOUD_RATE_USD = 0.00051;
+
+function loadTelemetryEvents() {
+  const arr = lsLoad('telemetry', []);
+  S.telemetryEvents = Array.isArray(arr) ? arr : [];
+}
+
+function saveTelemetryEvents() {
+  lsSave('telemetry', (S.telemetryEvents || []).slice(-200));
+}
+
+function telemetryBucket(ev) {
+  const src = String((ev && ev.inference_source) || '').toLowerCase();
+  const prov = String((ev && ev.provider) || '').toLowerCase();
+  if (src.includes('engram') || prov.includes('engram')) return 'engram';
+  if (src.includes('cloud') || src.includes('hf') || prov.includes('huggingface')) return 'cloud';
+  return 'on_device';
+}
+
+function computeLocalSavings() {
+  const evs = S.telemetryEvents || [];
+  let onDevice = 0, engram = 0, cloud = 0, localMs = 0, cloudMs = 0, tokensSaved = 0, savedUsd = 0;
+  for (const ev of evs) {
+    const b = telemetryBucket(ev);
+    const lat = Math.max(0, Number(ev.latency_ms || 0));
+    const tok = Number((ev.metadata && ev.metadata.tokens_est) || TEL_TOKENS_PER_TURN);
+    const usd = Number((ev.metadata && ev.metadata.cost_saved_usd) || 0);
+    if (b === 'engram') { engram++; localMs += lat; tokensSaved += tok; savedUsd += usd; }
+    else if (b === 'cloud') { cloud++; cloudMs += lat; }
+    else { onDevice++; localMs += lat; tokensSaved += tok; savedUsd += usd; }
+  }
+  const total = evs.length;
+  const localTurns = onDevice + engram;
+  const privacyPct = total ? Math.round((localTurns * 100) / total) : 100;
+  const avgLocalMs = localTurns ? Math.round(localMs / localTurns) : 0;
+  const avgCloudMs = cloud ? Math.round(cloudMs / cloud) : 0;
+  const avgAllMs = total ? Math.round((localMs + cloudMs) / total) : 0;
+  return { total, onDevice, engram, cloud, localTurns, privacyPct, avgLocalMs, avgCloudMs, avgAllMs, tokensSaved, savedUsd };
+}
+
+function recordTelemetryTurn(msg, sessionId) {
+  if (!msg) return;
+  if (!Array.isArray(S.telemetryEvents)) loadTelemetryEvents();
+  const prov = String(msg.provider || 'local');
+  const src = String(msg.provider || 'local');
+  const mod = String(msg.model || 'studio');
+  const latMs = Math.round(((msg.latency_us || 500) / 1000) * 100) / 100;
+  const bucket = telemetryBucket({ provider: prov, inference_source: src });
+  const costSaved = bucket === 'cloud' ? 0 : TEL_CLOUD_RATE_USD;
+  const env = currentFbEnv();
+  const row = {
+    event_id: 'studio-' + env + '-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+    recorded_at: new Date().toISOString(),
+    environment: env,
+    user_uid: FB_USER ? FB_USER.uid : null,
+    session_id: String(sessionId || ''),
+    agent_name: 'aristotele-studio',
+    provider: prov.slice(0, 64),
+    model: mod.slice(0, 128),
+    inference_source: src.slice(0, 64),
+    latency_ms: latMs,
+    status: prov === 'error' ? 'error' : 'ok',
+    metadata: {
+      tokens_est: TEL_TOKENS_PER_TURN,
+      cost_saved_usd: costSaved,
+      online: isEffectivelyOnline()
+    }
+  };
+  S.telemetryEvents.push(row);
+  if (S.telemetryEvents.length > 200) S.telemetryEvents = S.telemetryEvents.slice(-200);
+  saveTelemetryEvents();
+  renderTelemetryDashboard();
+  if (S.adkAutoSync && isEffectivelyOnline() && S.adkUrl) {
+    postTelemetryRowToAdk(row).catch(() => {});
+  }
+}
+
+function renderTelemetryDashboard() {
+  const st = computeLocalSavings();
+  const topSav = document.getElementById('top-savings-pill');
+  if (topSav) {
+    topSav.textContent = '$' + st.savedUsd.toFixed(2) + ' saved';
+  }
+  const elPriv = document.getElementById('kpi-privacy');
+  const elPrivSub = document.getElementById('kpi-privacy-sub');
+  const elSav = document.getElementById('kpi-savings');
+  const elTokSub = document.getElementById('kpi-tokens-sub');
+  const elLat = document.getElementById('kpi-latency');
+  const elLatSub = document.getElementById('kpi-latency-sub');
+  const elBq = document.getElementById('kpi-bq-count');
+  const elBqSub = document.getElementById('kpi-bq-sub');
+  if (elPriv) elPriv.textContent = st.privacyPct + '%';
+  if (elPrivSub) elPrivSub.textContent = `${st.localTurns} local / ${st.total} total turns`;
+  if (elSav) elSav.textContent = '$' + st.savedUsd.toFixed(4);
+  if (elTokSub) elTokSub.textContent = st.tokensSaved.toLocaleString() + ' tokens kept local';
+  if (elLat) elLat.textContent = st.avgAllMs + ' ms';
+  if (elLatSub) elLatSub.textContent = `Local ${st.avgLocalMs}ms vs Cloud ${st.avgCloudMs}ms`;
+  if (elBq) elBq.textContent = String(st.total);
+  if (elBqSub) elBqSub.textContent = 'ailogic-74fae · ' + (currentFbEnv() === 'development' ? 'aristotele_dev' : 'aristotele_prod');
+
+  const denom = Math.max(st.total, 1);
+  const wOn = st.total ? Math.round((st.onDevice * 100) / denom) : 100;
+  const wEng = st.total ? Math.round((st.engram * 100) / denom) : 0;
+  const wCloud = Math.max(0, 100 - wOn - wEng);
+  const bOn = document.getElementById('split-ondevice');
+  const bEng = document.getElementById('split-engram');
+  const bCld = document.getElementById('split-cloud');
+  if (bOn) bOn.style.width = wOn + '%';
+  if (bEng) bEng.style.width = wEng + '%';
+  if (bCld) bCld.style.width = wCloud + '%';
+  const leg = document.getElementById('split-legend');
+  if (leg) leg.textContent = `On-Device ${st.onDevice} · Engram ${st.engram} · Cloud ${st.cloud}`;
+
+  const urlInp = document.getElementById('adk-endpoint-url');
+  if (urlInp && !urlInp.value) urlInp.value = S.adkUrl || 'http://127.0.0.1:8085';
+  const autoCb = document.getElementById('adk-auto-sync');
+  if (autoCb) autoCb.checked = !!S.adkAutoSync;
+
+  const tbody = document.getElementById('tel-events-body');
+  if (tbody) {
+    const recent = [...(S.telemetryEvents || [])].slice(-20).reverse();
+    tbody.innerHTML = recent.length ? recent.map(ev => {
+      const t = (ev.recorded_at || '').slice(11, 19) || 'now';
+      const usd = Number((ev.metadata && ev.metadata.cost_saved_usd) || 0);
+      return `<tr><td><code>${esc(t)}</code></td><td>${esc(ev.inference_source || ev.provider || '')}</td><td><code>${esc(ev.model || '')}</code></td><td>${Math.round(Number(ev.latency_ms || 0))} ms</td><td><span class="pill ${ev.status === 'error' ? 'warn' : 'good'}">${esc(ev.status || 'ok')}</span></td><td>$${usd.toFixed(4)}</td></tr>`;
+    }).join('') : '<tr><td colspan="6" class="muted">No turns recorded yet.</td></tr>';
+  }
+}
+
+function cleanAdkUrl() {
+  const inp = document.getElementById('adk-endpoint-url');
+  const raw = (inp ? inp.value : S.adkUrl || 'http://127.0.0.1:8085').trim().replace(/\/+$/, '');
+  S.adkUrl = raw || 'http://127.0.0.1:8085';
+  localStorage.setItem('aristotele_adk_url', S.adkUrl);
+  return S.adkUrl;
+}
+
+async function postTelemetryRowToAdk(row) {
+  const base = cleanAdkUrl();
+  const r = await fetch(base + '/v1/telemetry', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(row)
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.ok) throw new Error(j.error || ('HTTP ' + r.status));
+  S.adkRemoteSummary = j.summary || null;
+  return j;
+}
+
+async function pingAdkLoop() {
+  const base = cleanAdkUrl();
+  const out = document.getElementById('tel-out');
+  const pill = document.getElementById('tel-sink-pill');
+  if (out) out.textContent = 'Pinging ADK-Rust / Cloud Run loop at ' + base + '/health ...';
+  try {
+    const r = await fetch(base + '/health');
+    const j = await r.json();
+    if (!r.ok || !j.ok) throw new Error(j.error || ('HTTP ' + r.status));
+    if (pill) { pill.textContent = 'ADK Loop Connected (' + (j.environment || 'prod') + ')'; pill.className = 'pill good'; }
+    if (out) out.textContent = `Connected: ${j.service} v${j.version} -> ${j.bigquery_table} (${j.spooled_events || 0} spooled)`;
+    toast('ADK Loop online: ' + j.bigquery_table);
+  } catch (e) {
+    if (pill) { pill.textContent = 'ADK Loop Offline (Local Log Active)'; pill.className = 'pill accent'; }
+    if (out) out.textContent = `ADK endpoint not reachable (${e.message}). Start locally with \`cd firebase-app && npm run adk:serve:prod\` or deploy to Cloud Run.`;
+  }
+}
+
+async function pushTelemetryToAdk() {
+  const evs = S.telemetryEvents || [];
+  const out = document.getElementById('tel-out');
+  if (!evs.length) { toast('Chat first so there is telemetry to push'); return; }
+  if (out) out.textContent = `Pushing ${evs.length} telemetry event(s) to ${cleanAdkUrl()}/v1/telemetry ...`;
+  try {
+    let last = null;
+    for (const row of evs.slice(-25)) last = await postTelemetryRowToAdk(row);
+    const sum = (last && last.summary) || {};
+    if (out) out.textContent = `Pushed to ${sum.bq_table || 'BigQuery sink'}: ${sum.spooled_events || evs.length} spooled event(s). Click Copy bq load Cmd to ingest into BigQuery.`;
+    toast('Pushed telemetry to ADK service');
+  } catch (e) {
+    if (out) out.textContent = 'Push failed: ' + (e.message || e);
+  }
+}
+
+async function syncTelemetryToFirestore() {
+  const out = document.getElementById('tel-out');
+  const evs = S.telemetryEvents || [];
+  if (!evs.length) { toast('No telemetry events to sync yet'); return; }
+  try {
+    const { FB_MOD: mod, FB_DB: db } = await ensureFirebaseClient();
+    if (!FB_USER) throw new Error('Sign in with Email/Password or Google under Cloud Auth first');
+    if (!db) throw new Error('Firestore SDK unavailable');
+    const env = currentFbEnv();
+    const uid = FB_USER.uid;
+    const batchRows = evs.slice(-20);
+    for (const ev of batchRows) {
+      const eventId = String(ev.event_id).slice(0, 128);
+      const tok = Math.max(0, Math.round(Number((ev.metadata && ev.metadata.tokens_est) || TEL_TOKENS_PER_TURN)));
+      const saved = Math.max(0, Number((ev.metadata && ev.metadata.cost_saved_usd) || 0));
+      await mod.setDoc(mod.doc(db, 'users', uid, 'telemetry', eventId), {
+        uid,
+        eventId,
+        environment: env,
+        sessionId: String(ev.session_id || '').slice(0, 128),
+        provider: String(ev.provider || 'local').slice(0, 64),
+        model: String(ev.model || '').slice(0, 128),
+        inferenceSource: String(ev.inference_source || 'local').slice(0, 64),
+        latencyMs: Math.max(0, Number(ev.latency_ms || 0)),
+        status: String(ev.status || 'ok').slice(0, 32),
+        tokensEst: tok,
+        costSavedUsd: saved,
+        updatedAt: mod.serverTimestamp()
+      }, { merge: true });
+    }
+    if (out) out.textContent = `Synced ${batchRows.length} telemetry event(s) to Cloud Firestore users/${uid}/telemetry (${env}).`;
+    toast(`Synced ${batchRows.length} telemetry events to Firestore`);
+  } catch (e) {
+    if (out) out.textContent = 'Firestore telemetry sync: ' + (e && e.message ? e.message : String(e));
+    toast('Firestore sync notice: ' + (e && e.message ? e.message : e));
+  }
+}
+
+function exportBigQueryNdjson() {
+  const evs = S.telemetryEvents || [];
+  if (!evs.length) { toast('No telemetry events recorded yet'); return; }
+  const lines = evs.map(ev => JSON.stringify({
+    event_id: ev.event_id,
+    recorded_at: ev.recorded_at,
+    environment: ev.environment,
+    user_uid: ev.user_uid || null,
+    session_id: ev.session_id || null,
+    agent_name: ev.agent_name || 'aristotele-studio',
+    provider: ev.provider || null,
+    model: ev.model || null,
+    inference_source: ev.inference_source || null,
+    latency_ms: Number(ev.latency_ms || 0),
+    status: ev.status || 'ok',
+    metadata: ev.metadata || {}
+  }));
+  const blob = new Blob([lines.join('\n') + '\n'], { type: 'application/x-ndjson;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'aristotele-agent-events.ndjson';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  toast('Exported BigQuery NDJSON (' + evs.length + ' rows)');
 }
 
 // --- SESSIONS & CHAT ---
@@ -2440,10 +2779,11 @@ function applyRecordedResponse(d, attUrl) {
   document.getElementById('nav-sess-cnt').textContent = S.sessions.length;
   renderSessionList(); renderChatMessages(); renderHeaderState();
   if (d.memory_saved) toast('Remembered: ' + d.memory_saved);
-  if (S.voice && S.voice.autoSpeak) {
-    const msgs = (S.activeSession && S.activeSession.messages) || [];
-    const last = msgs[msgs.length - 1];
-    if (last && last.role === 'assistant' && last.content) speakText(last.content);
+  const msgs = (S.activeSession && S.activeSession.messages) || [];
+  const last = msgs[msgs.length - 1];
+  if (last && last.role === 'assistant') {
+    recordTelemetryTurn(last, S.activeSession.id);
+    if (S.voice && S.voice.autoSpeak && last.content) speakText(last.content);
   }
 }
 
@@ -3362,6 +3702,7 @@ let CMDK_IDX = 0;
 function buildCmdkActions() {
   return [
     { label: 'Start 60s #BuildHybridAI Judge Tour', kbd: 'Tour', run: () => openJudgeTour() },
+    { label: 'Open Hybrid Savings & BigQuery Telemetry Dashboard', kbd: 'BigQuery', run: () => { showView('models'); showModelsTab('telemetry'); } },
     { label: 'Toggle Simulated Offline Continuity Test', kbd: 'Offline', run: () => toggleSimOffline() },
     { label: 'New Chat Conversation', kbd: 'Ctrl+Shift+N', run: () => createNewChat() },
     { label: 'Export Current Chat (.md)', kbd: 'Chat', run: () => exportCurrentChat() },
@@ -3710,6 +4051,38 @@ function wireDelegatedHandlers() {
   const netPill = document.getElementById('net-status-pill');
   if (netPill) netPill.addEventListener('click', () => toggleSimOffline());
 
+  const savPill = document.getElementById('top-savings-pill');
+  if (savPill) savPill.addEventListener('click', () => { showView('models'); showModelsTab('telemetry'); });
+
+  const telCard = document.getElementById('telemetry-dashboard-card');
+  if (telCard) {
+    telCard.addEventListener('click', async e => {
+      if (e.target.closest('#btn-tel-ping')) await pingAdkLoop();
+      else if (e.target.closest('#btn-tel-sync-adk')) await pushTelemetryToAdk();
+      else if (e.target.closest('#btn-tel-sync-fs')) await syncTelemetryToFirestore();
+      else if (e.target.closest('#btn-tel-export-bq')) exportBigQueryNdjson();
+      else if (e.target.closest('#btn-tel-copy-bq')) {
+        const ds = currentFbEnv() === 'development' ? 'aristotele_dev' : 'aristotele_prod';
+        copyTextSafe(`bq load --project_id=ailogic-74fae --source_format=NEWLINE_DELIMITED_JSON ailogic-74fae:${ds}.agent_events aristotele-agent-events.ndjson`, 'Copied bq load command');
+      } else if (e.target.closest('#btn-tel-clear')) {
+        S.telemetryEvents = [];
+        saveTelemetryEvents();
+        renderTelemetryDashboard();
+        toast('Cleared local telemetry log');
+      }
+    });
+    const urlInp = document.getElementById('adk-endpoint-url');
+    if (urlInp) urlInp.addEventListener('change', () => cleanAdkUrl());
+    const autoCb = document.getElementById('adk-auto-sync');
+    if (autoCb) {
+      autoCb.addEventListener('change', () => {
+        S.adkAutoSync = !!autoCb.checked;
+        localStorage.setItem('aristotele_adk_autosync', S.adkAutoSync ? '1' : '0');
+        toast('ADK auto-stream: ' + (S.adkAutoSync ? 'On' : 'Off'));
+      });
+    }
+  }
+
   const tourCard = document.getElementById('judge-tour-card');
   if (tourCard) {
     tourCard.addEventListener('click', async e => {
@@ -3779,6 +4152,7 @@ document.addEventListener('keydown', e => {
   syncVoiceControls();
   loadOfflineQueue();
   loadTourState();
+  loadTelemetryEvents();
   wireDelegatedHandlers();
   registerNavigatorWebMCP();
   const localTheme = localStorage.getItem('aristotele_theme') || 'midnight-honey';
@@ -3814,6 +4188,7 @@ document.addEventListener('keydown', e => {
   }
   renderNetworkState();
   renderJudgeTour();
+  renderTelemetryDashboard();
   if (isEffectivelyOnline() && S.offlineQueue && S.offlineQueue.length) {
     await flushOfflineQueue('startup reconnect');
   }

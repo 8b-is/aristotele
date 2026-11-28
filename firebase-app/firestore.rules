@@ -46,6 +46,22 @@ rules_version = '2';
 //   - environment: string (required, "development" | "production")
 //   - updatedAt: timestamp (required)
 //
+// Collection: users/{userId}/telemetry/{eventId}
+// Document ID: Telemetry event ID
+// Fields:
+//   - uid: string (required, matches userId, immutable)
+//   - eventId: string (required, 1..128 chars)
+//   - environment: string (required, "development" | "production")
+//   - sessionId: string (required, 0..128 chars)
+//   - provider: string (required, 0..64 chars)
+//   - model: string (required, 0..128 chars)
+//   - inferenceSource: string (required, 0..64 chars)
+//   - latencyMs: number (required, >= 0)
+//   - status: string (required, 1..32 chars)
+//   - tokensEst: int (required, >= 0)
+//   - costSavedUsd: number (required, >= 0)
+//   - updatedAt: timestamp (required)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -138,6 +154,24 @@ service cloud.firestore {
              data.updatedAt is timestamp;
     }
 
+    function isValidTelemetryEvent(data, userId, eventId) {
+      return hasOnlyAllowedFields(['uid', 'eventId', 'environment', 'sessionId', 'provider', 'model', 'inferenceSource', 'latencyMs', 'status', 'tokensEst', 'costSavedUsd', 'updatedAt']) &&
+             hasRequiredFields(['uid', 'eventId', 'environment', 'sessionId', 'provider', 'model', 'inferenceSource', 'latencyMs', 'status', 'tokensEst', 'costSavedUsd', 'updatedAt']) &&
+             uidUnchanged(userId) &&
+             data.eventId == eventId &&
+             isValidString(data.eventId, 1, 128) &&
+             isValidEnv(data.environment) &&
+             isValidString(data.sessionId, 0, 128) &&
+             isValidString(data.provider, 0, 64) &&
+             isValidString(data.model, 0, 128) &&
+             isValidString(data.inferenceSource, 0, 64) &&
+             (data.latencyMs is int || data.latencyMs is float) && data.latencyMs >= 0 &&
+             isValidString(data.status, 1, 32) &&
+             data.tokensEst is int && data.tokensEst >= 0 &&
+             (data.costSavedUsd is int || data.costSavedUsd is float) && data.costSavedUsd >= 0 &&
+             data.updatedAt is timestamp;
+    }
+
     match /users/{userId} {
       allow read: if isOwner(userId);
       allow create: if isOwner(userId) && isValidUser(request.resource.data, userId);
@@ -165,6 +199,13 @@ service cloud.firestore {
         allow read: if isOwner(userId);
         allow create: if isOwner(userId) && isValidEngram(request.resource.data, userId);
         allow update: if isOwner(userId) && isValidEngram(request.resource.data, userId) && uidNotModified();
+        allow delete: if isOwner(userId);
+      }
+
+      match /telemetry/{eventId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidTelemetryEvent(request.resource.data, userId, eventId);
+        allow update: if isOwner(userId) && isValidTelemetryEvent(request.resource.data, userId, eventId) && uidNotModified();
         allow delete: if isOwner(userId);
       }
     }

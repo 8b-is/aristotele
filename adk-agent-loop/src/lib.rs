@@ -1,4 +1,6 @@
+pub mod bigquery;
 pub mod config;
+pub mod http_server;
 pub mod telemetry;
 pub mod tools;
 
@@ -182,5 +184,167 @@ mod tests {
         assert_eq!(hf_cfg.provider.as_str(), "huggingface");
         assert_eq!(hf_cfg.model, "Qwen/Qwen2.5-Coder-32B-Instruct");
         assert_eq!(hf_cfg.bigquery_dataset, "aristotele_prod");
+    }
+
+    #[test]
+    fn rfc3339_and_telemetry_store_savings() {
+        assert_eq!(bigquery::unix_secs_to_rfc3339(0), "1970-01-01T00:00:00Z");
+        assert_eq!(
+            bigquery::unix_secs_to_rfc3339(1_764_345_600),
+            "2025-11-28T16:00:00Z"
+        );
+
+        let cfg = LoopConfig::from_env_and_args(Some("prod"), Some("gemini"), None);
+        let spool = std::env::temp_dir().join(format!(
+            "adk-test-spool-{}.ndjson",
+            bigquery::now_unix_millis()
+        ));
+        let mut store = bigquery::TelemetryStore::new(cfg.clone(), spool.clone());
+
+        let r1 = bigquery::normalize_row(
+            &cfg,
+            bigquery::TelemetryIngestRequest {
+                event_id: Some("ev-1".to_string()),
+                recorded_at: None,
+                environment: None,
+                user_uid: Some("u1".to_string()),
+                session_id: Some("s1".to_string()),
+                agent_name: None,
+                provider: Some("chrome".to_string()),
+                model: Some("gemini-nano".to_string()),
+                inference_source: Some("chrome:on_device".to_string()),
+                latency_ms: Some(18.0),
+                status: None,
+                metadata: None,
+            },
+        );
+        let r2 = bigquery::normalize_row(
+            &cfg,
+            bigquery::TelemetryIngestRequest {
+                event_id: Some("ev-2".to_string()),
+                recorded_at: None,
+                environment: None,
+                user_uid: Some("u1".to_string()),
+                session_id: Some("s1".to_string()),
+                agent_name: None,
+                provider: Some("engram".to_string()),
+                model: Some("engram-o1".to_string()),
+                inference_source: Some("engram".to_string()),
+                latency_ms: Some(2.0),
+                status: None,
+                metadata: None,
+            },
+        );
+        let r3 = bigquery::normalize_row(
+            &cfg,
+            bigquery::TelemetryIngestRequest {
+                event_id: Some("ev-3".to_string()),
+                recorded_at: None,
+                environment: None,
+                user_uid: Some("u1".to_string()),
+                session_id: Some("s1".to_string()),
+                agent_name: None,
+                provider: Some("firebase".to_string()),
+                model: Some("gemini-2.5-flash".to_string()),
+                inference_source: Some("firebase:in_cloud".to_string()),
+                latency_ms: Some(420.0),
+                status: None,
+                metadata: None,
+            },
+        );
+
+        let _ = store.record_event(r1).unwrap();
+        let _ = store.record_event(r2).unwrap();
+        let sum = store.record_event(r3).unwrap();
+
+        assert_eq!(sum.total_turns, 3);
+        assert_eq!(sum.on_device_turns, 1);
+        assert_eq!(sum.engram_turns, 1);
+        assert_eq!(sum.cloud_turns, 1);
+        assert_eq!(sum.privacy_pct, 66);
+        assert_eq!(sum.avg_on_device_ms, 10.0);
+        assert_eq!(sum.avg_cloud_ms, 420.0);
+        assert!(sum.est_savings_usd > 0.0);
+        assert_eq!(sum.bq_table, "ailogic-74fae.aristotele_prod.agent_events");
+
+        let ndjson = std::fs::read_to_string(&spool).unwrap();
+        assert_eq!(ndjson.lines().count(), 3);
+        let _ = std::fs::remove_file(&spool);
+    }
+
+    #[tokio::test]
+    async fn loopback_http_server_roundtrip() {
+        let cfg = LoopConfig::from_env_and_args(Some("dev"), Some("gemini"), None);
+        let spool = std::env::temp_dir().join(format!(
+            "adk-http-spool-{}.ndjson",
+            bigquery::now_unix_millis()
+        ));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let state = Arc::new(http_server::AppState {
+            cfg: cfg.clone(),
+            store: tokio::sync::Mutex::new(bigquery::TelemetryStore::new(cfg, spool.clone())),
+        });
+        let srv = tokio::spawn(async move {
+            let _ = http_server::serve_listener(listener, state).await;
+        });
+
+        let client = reqwest::Client::new();
+        let base = format!("http://{addr}");
+
+        let health: serde_json::Value = client
+            .get(format!("{base}/health"))
+            .header("Origin", "https://ailogic-74fae.web.app")
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(health["ok"], json!(true));
+        assert_eq!(health["service"], json!("aristotele-adk-loop"));
+
+        let post_tel: serde_json::Value = client
+            .post(format!("{base}/v1/telemetry"))
+            .json(&json!({
+                "provider": "chrome",
+                "model": "gemini-nano",
+                "inference_source": "chrome:on_device",
+                "latency_ms": 14.5
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(post_tel["ok"], json!(true));
+        assert_eq!(post_tel["summary"]["on_device_turns"], json!(1));
+
+        let turn: serde_json::Value = client
+            .post(format!("{base}/v1/agent/turn"))
+            .json(&json!({ "prompt": "verify adk http", "mock": true }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(turn["ok"], json!(true));
+        assert_eq!(turn["mock_fallback"], json!(true));
+
+        let savings: serde_json::Value = client
+            .get(format!("{base}/v1/savings"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(savings["ok"], json!(true));
+        assert_eq!(savings["summary"]["total_turns"], json!(2));
+
+        srv.abort();
+        let _ = std::fs::remove_file(&spool);
     }
 }

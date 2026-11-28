@@ -12,7 +12,11 @@
     "deploy:rules": "npx -y firebase-tools@latest deploy --only firestore:rules,firestore:indexes --project prod",
     "deploy:dev": "npx -y firebase-tools@latest deploy --only hosting,firestore:rules,firestore:indexes --project dev",
     "deploy:prod": "npx -y firebase-tools@latest deploy --only hosting,auth,firestore:rules,firestore:indexes --project prod",
-    "deploy": "npx -y firebase-tools@latest deploy --only hosting --project prod"
+    "deploy": "npx -y firebase-tools@latest deploy --only hosting --project prod",
+    "bq:query:prod": "bq query --project_id=ailogic-74fae --use_legacy_sql=false \"SELECT event_id, recorded_at, environment, agent_name, provider, model, inference_source, latency_ms, status FROM \\`ailogic-74fae.aristotele_prod.agent_events\\` ORDER BY recorded_at DESC LIMIT 20\"",
+    "bq:query:dev": "bq query --project_id=ailogic-74fae --use_legacy_sql=false \"SELECT event_id, recorded_at, environment, agent_name, provider, model, inference_source, latency_ms, status FROM \\`ailogic-74fae.aristotele_dev.agent_events\\` ORDER BY recorded_at DESC LIMIT 20\"",
+    "adk:serve:dev": "cargo run --manifest-path ../adk-agent-loop/Cargo.toml -- --env dev --serve --port 8085",
+    "adk:serve:prod": "cargo run --manifest-path ../adk-agent-loop/Cargo.toml -- --env prod --serve --port 8085"
   },
   "dependencies": {
     "firebase": "^13.4.0"
