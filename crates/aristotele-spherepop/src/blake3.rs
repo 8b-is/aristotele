@@ -11,7 +11,15 @@ const IV: [u32; 8] = [
     0x5BE0_CD19,
 ];
 
-const MSG_PERMUTATION: [usize; 16] = [2, 6, 3, 10, 7, 0, 4, 13, 1, 11, 12, 5, 9, 14, 15, 8];
+const MSG_SCHEDULE: [[usize; 16]; 7] = [
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+    [2, 6, 3, 10, 7, 0, 4, 13, 1, 11, 12, 5, 9, 14, 15, 8],
+    [3, 4, 10, 12, 13, 2, 7, 14, 6, 5, 9, 0, 11, 15, 8, 1],
+    [10, 7, 12, 9, 14, 3, 13, 15, 4, 0, 11, 2, 5, 8, 1, 6],
+    [12, 13, 9, 11, 15, 10, 14, 8, 7, 2, 5, 3, 0, 1, 6, 4],
+    [9, 14, 11, 5, 8, 12, 15, 1, 13, 3, 0, 10, 2, 6, 4, 7],
+    [11, 15, 5, 0, 1, 9, 8, 6, 14, 10, 2, 12, 3, 4, 7, 13],
+];
 
 const CHUNK_START: u32 = 1 << 0;
 const CHUNK_END: u32 = 1 << 1;
@@ -22,7 +30,7 @@ const KEYED_HASH: u32 = 1 << 4;
 const BLOCK_LEN: usize = 64;
 const CHUNK_LEN: usize = 1024;
 
-#[inline]
+#[inline(always)]
 #[allow(clippy::too_many_arguments)]
 fn g(state: &mut [u32; 16], a: usize, b: usize, c: usize, d: usize, mx: u32, my: u32) {
     state[a] = state[a].wrapping_add(state[b]).wrapping_add(mx);
@@ -35,31 +43,21 @@ fn g(state: &mut [u32; 16], a: usize, b: usize, c: usize, d: usize, mx: u32, my:
     state[b] = (state[b] ^ state[c]).rotate_right(7);
 }
 
-#[inline]
-fn round(state: &mut [u32; 16], m: &[u32; 16]) {
+#[inline(always)]
+fn round_indexed(state: &mut [u32; 16], m: &[u32; 16], s: &[usize; 16]) {
     // Columns
-    g(state, 0, 4, 8, 12, m[0], m[1]);
-    g(state, 1, 5, 9, 13, m[2], m[3]);
-    g(state, 2, 6, 10, 14, m[4], m[5]);
-    g(state, 3, 7, 11, 15, m[6], m[7]);
+    g(state, 0, 4, 8, 12, m[s[0]], m[s[1]]);
+    g(state, 1, 5, 9, 13, m[s[2]], m[s[3]]);
+    g(state, 2, 6, 10, 14, m[s[4]], m[s[5]]);
+    g(state, 3, 7, 11, 15, m[s[6]], m[s[7]]);
     // Diagonals
-    g(state, 0, 5, 10, 15, m[8], m[9]);
-    g(state, 1, 6, 11, 12, m[10], m[11]);
-    g(state, 2, 7, 8, 13, m[12], m[13]);
-    g(state, 3, 4, 9, 14, m[14], m[15]);
+    g(state, 0, 5, 10, 15, m[s[8]], m[s[9]]);
+    g(state, 1, 6, 11, 12, m[s[10]], m[s[11]]);
+    g(state, 2, 7, 8, 13, m[s[12]], m[s[13]]);
+    g(state, 3, 4, 9, 14, m[s[14]], m[s[15]]);
 }
 
 #[inline]
-fn permute(m: &mut [u32; 16]) {
-    let mut permuted = [0u32; 16];
-    let mut i = 0;
-    while i < 16 {
-        permuted[i] = m[MSG_PERMUTATION[i]];
-        i += 1;
-    }
-    *m = permuted;
-}
-
 fn compress(
     chaining_value: &[u32; 8],
     block_words: &[u32; 16],
@@ -85,21 +83,14 @@ fn compress(
         block_len,
         flags,
     ];
-    let mut block = *block_words;
 
-    round(&mut state, &block);
-    permute(&mut block);
-    round(&mut state, &block);
-    permute(&mut block);
-    round(&mut state, &block);
-    permute(&mut block);
-    round(&mut state, &block);
-    permute(&mut block);
-    round(&mut state, &block);
-    permute(&mut block);
-    round(&mut state, &block);
-    permute(&mut block);
-    round(&mut state, &block);
+    round_indexed(&mut state, block_words, &MSG_SCHEDULE[0]);
+    round_indexed(&mut state, block_words, &MSG_SCHEDULE[1]);
+    round_indexed(&mut state, block_words, &MSG_SCHEDULE[2]);
+    round_indexed(&mut state, block_words, &MSG_SCHEDULE[3]);
+    round_indexed(&mut state, block_words, &MSG_SCHEDULE[4]);
+    round_indexed(&mut state, block_words, &MSG_SCHEDULE[5]);
+    round_indexed(&mut state, block_words, &MSG_SCHEDULE[6]);
 
     let mut i = 0;
     while i < 8 {
@@ -375,15 +366,39 @@ impl Hasher {
     }
 }
 
+#[inline]
+fn compress_single_block(key_words: &[u32; 8], flags: u32, input: &[u8]) -> [u8; 32] {
+    let mut block = [0u8; BLOCK_LEN];
+    block[..input.len()].copy_from_slice(input);
+    let block_words = words_from_le_bytes_64(&block);
+    let words = first_8_words(compress(
+        key_words,
+        &block_words,
+        0,
+        input.len() as u32,
+        flags | CHUNK_START | CHUNK_END | ROOT,
+    ));
+    words_to_le_bytes_32(&words)
+}
+
 /// Compute a standard 32-byte BLAKE3 digest.
+#[inline]
 pub fn hash(input: &[u8]) -> [u8; 32] {
+    if input.len() <= BLOCK_LEN {
+        return compress_single_block(&IV, 0, input);
+    }
     let mut h = Hasher::new();
     h.update(input);
     h.finalize()
 }
 
 /// Compute a keyed 32-byte BLAKE3 MAC.
+#[inline]
 pub fn keyed_hash(key: &[u8; 32], input: &[u8]) -> [u8; 32] {
+    if input.len() <= BLOCK_LEN {
+        let key_words = words_from_le_bytes_32(key);
+        return compress_single_block(&key_words, KEYED_HASH, input);
+    }
     let mut h = Hasher::new_keyed(key);
     h.update(input);
     h.finalize()

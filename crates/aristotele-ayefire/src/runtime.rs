@@ -17,11 +17,12 @@ use aristotele_beehive::{
 use aristotele_engine::KolibryEngine;
 use aristotele_hiverl::{TraceEpisode, compact_episode};
 use aristotele_spherepop::{
-    BeehiveLitanyFrame64, CapabilityRung, CapabilityToken, ReplaySummary, SphistRecord,
+    BeehiveLitanyFrame64, CapabilityRung, CapabilityToken, ReplaySummary, SphistError, SphistRecord,
     WORKER_ENGRAM, WORKER_GEMMA, WORKER_LATENT, WORKER_LL, WORKER_SPARSE, blake3_hash,
     mint_capability,
     wal::SphistWal,
 };
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -41,15 +42,89 @@ pub struct RuntimeConfig {
     pub secret_key: [u8; 32],
 }
 
+fn workspace_default_seed_key(workspace_root: &Path) -> [u8; 32] {
+    let key_seed = std::env::var("ARISTOTELE_KEY").unwrap_or_else(|_| {
+        format!("aristotele-sovereign-seed::{}", workspace_root.display())
+    });
+    blake3_hash(key_seed.as_bytes())
+}
+
+/// Resolve a stable 32-byte `SPHIST/1` signing key scoped to `<home>/sovereign.key`
+/// so opening Aristotele from any working directory verifies the same `default.wal`.
+pub fn resolve_sovereign_key(home_dir: Option<&Path>, workspace_root: &Path) -> [u8; 32] {
+    if let Ok(env_key) = std::env::var("ARISTOTELE_KEY")
+        && !env_key.trim().is_empty()
+    {
+        return blake3_hash(env_key.as_bytes());
+    }
+    if let Some(hd) = home_dir {
+        let key_path = hd.join("sovereign.key");
+        if let Ok(bytes) = fs::read(&key_path) {
+            if bytes.len() == 32 {
+                let mut out = [0u8; 32];
+                out.copy_from_slice(&bytes);
+                return out;
+            }
+            if let Ok(txt) = std::str::from_utf8(&bytes)
+                && let Some(decoded) = decode_hex_32(txt.trim())
+            {
+                return decoded;
+            }
+        }
+        let canon = fs::canonicalize(hd).unwrap_or_else(|_| hd.to_path_buf());
+        let derived = blake3_hash(format!("aristotele-home-key::{}", canon.display()).as_bytes());
+        if fs::create_dir_all(hd).is_ok() && fs::write(&key_path, derived).is_ok() {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = fs::set_permissions(&key_path, fs::Permissions::from_mode(0o600));
+            }
+        }
+        return derived;
+    }
+    workspace_default_seed_key(workspace_root)
+}
+
+fn decode_hex_32(s: &str) -> Option<[u8; 32]> {
+    if s.len() != 64 {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    let raw = s.as_bytes();
+    for i in 0..32 {
+        let hi = (raw[i * 2] as char).to_digit(16)? as u8;
+        let lo = (raw[i * 2 + 1] as char).to_digit(16)? as u8;
+        out[i] = (hi << 4) | lo;
+    }
+    Some(out)
+}
+
 impl RuntimeConfig {
     pub fn for_workspace(workspace_root: PathBuf, max_rung: CapabilityRung) -> Self {
-        let key_seed = std::env::var("ARISTOTELE_KEY").unwrap_or_else(|_| {
-            format!("aristotele-sovereign-seed::{}", workspace_root.display())
-        });
-        let secret_key = blake3_hash(key_seed.as_bytes());
+        let secret_key = workspace_default_seed_key(&workspace_root);
         Self {
             workspace_root,
             home_dir: None,
+            wal_path: None,
+            engram_path: None,
+            max_rung,
+            coop_base_url: None,
+            coop_model: None,
+            coop_api_key: None,
+            fallback_providers: Vec::new(),
+            secret_key,
+        }
+    }
+
+    pub fn for_home_and_workspace(
+        home_dir: Option<PathBuf>,
+        workspace_root: PathBuf,
+        max_rung: CapabilityRung,
+    ) -> Self {
+        let secret_key = resolve_sovereign_key(home_dir.as_deref(), &workspace_root);
+        Self {
+            workspace_root,
+            home_dir,
             wal_path: None,
             engram_path: None,
             max_rung,
@@ -129,12 +204,17 @@ pub struct AristoteleRuntime {
 }
 
 impl AristoteleRuntime {
-    pub fn open(cfg: RuntimeConfig) -> Result<Self, String> {
+    pub fn open(mut cfg: RuntimeConfig) -> Result<Self, String> {
         let memory = if let Some(ref hd) = cfg.home_dir {
             Some(MemoryStore::open_or_bootstrap(hd.clone())?)
         } else {
             None
         };
+        if let Some(ref hd) = cfg.home_dir
+            && cfg.secret_key == workspace_default_seed_key(&cfg.workspace_root)
+        {
+            cfg.secret_key = resolve_sovereign_key(Some(hd), &cfg.workspace_root);
+        }
         let policy = memory
             .as_ref()
             .map(|m| m.policy.clone())
@@ -177,17 +257,41 @@ impl AristoteleRuntime {
             {
                 let (entries, replay_res) = SphistWal::read_all_and_verify(p, &cfg.secret_key)
                     .map_err(|e| format!("failed reading existing WAL {}: {e}", p.display()))?;
-                replay_res.map_err(|e| {
-                    format!("existing WAL {} failed verification: {e:?}", p.display())
-                })?;
-                let borrowed: Vec<(SphistRecord, &[u8])> = entries
-                    .iter()
-                    .map(|e| (e.record, e.payload.as_slice()))
-                    .collect();
-                coordinator
-                    .ledger_mut()
-                    .hydrate_from_verified(&borrowed, &cfg.secret_key)
-                    .map_err(|e| format!("WAL hydration error: {e:?}"))?;
+                match replay_res {
+                    Ok(_) => {
+                        let borrowed: Vec<(SphistRecord, &[u8])> = entries
+                            .iter()
+                            .map(|e| (e.record, e.payload.as_slice()))
+                            .collect();
+                        coordinator
+                            .ledger_mut()
+                            .hydrate_from_verified(&borrowed, &cfg.secret_key)
+                            .map_err(|e| format!("WAL hydration error: {e:?}"))?;
+                    }
+                    Err(e @ SphistError::InvalidWitnessSeal { .. }) if cfg.home_dir.is_some() => {
+                        let backup_path = PathBuf::from(format!(
+                            "{}.legacy-{}.bak",
+                            p.display(),
+                            epoch_secs()
+                        ));
+                        fs::rename(p, &backup_path).map_err(|ren_err| {
+                            format!(
+                                "existing WAL {} failed verification ({e:?}) and backup failed: {ren_err}",
+                                p.display()
+                            )
+                        })?;
+                        eprintln!(
+                            "[aristotele] Archived legacy/mismatched WAL ({e:?}) -> {}; initializing fresh home-keyed WAL.",
+                            backup_path.display()
+                        );
+                    }
+                    Err(e) => {
+                        return Err(format!(
+                            "existing WAL {} failed verification: {e:?}",
+                            p.display()
+                        ));
+                    }
+                }
             }
             Some(
                 SphistWal::open_or_create(p)
@@ -1801,7 +1905,7 @@ fn probe_connector_quick(c: &ConnectorConfig) -> (bool, String) {
                 || c.target.starts_with("http://localhost:"))
                 && let Some(hp) = extract_host_port(&c.target)
             {
-                if tcp_probe_fast(&hp, Duration::from_millis(40)) {
+                if tcp_probe_fast(&hp, Duration::from_millis(15)) {
                     return (true, format!("listening at {hp}"));
                 }
                 return (false, format!("not listening on {hp}"));

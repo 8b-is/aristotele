@@ -108,4 +108,4 @@ esac
 
 log "Bootstrapping default memory & verifying Sovereign BeeHive runtime..."
 "$BIN_DIR/aristotele" setup --non-interactive
-log "Ready! Run: aristotele chat | aristotele serve | aristotele doctor"
+log "Ready! Run: aristotele app (Web Studio) | aristotele tui (Terminal UI) | aristotele doctor"

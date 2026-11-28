@@ -5,7 +5,7 @@ mod tui;
 use aristotele_ayefire::{
     AristoteleRuntime, JsonValue, McpStdioClient, MemoryStore, RuntimeConfig, audit_wal_file,
     detect_available_providers, format_worker_mask, hex_encode, probe_ecosystem,
-    resolve_default_home, run_mcp_stdio, serve_http, spawn_http_server,
+    resolve_default_home, resolve_sovereign_key, run_mcp_stdio, serve_http, spawn_http_server,
 };
 use aristotele_beehive::{BeeHiveCoordinator, DeliberationRequest, DeliberationStatus, EngramTable};
 use aristotele_engine::KolibryEngine;
@@ -199,10 +199,17 @@ fn build_runtime_config(opts: &CliOptions, use_default_home: bool) -> Result<Run
         })
         .unwrap_or(CapabilityRung::Rung1WorkspaceRead);
 
-    let mut cfg = RuntimeConfig::for_workspace(opts.workspace.clone(), rung);
-    if use_default_home {
-        cfg.home_dir = Some(home.clone());
-    }
+    let mut cfg = if use_default_home {
+        let mut c = RuntimeConfig::for_home_and_workspace(
+            Some(home.clone()),
+            opts.workspace.clone(),
+            rung,
+        );
+        c.home_dir = Some(home.clone());
+        c
+    } else {
+        RuntimeConfig::for_workspace(opts.workspace.clone(), rung)
+    };
     cfg.wal_path = if opts.no_wal {
         None
     } else if opts.wal.is_some() {
@@ -280,7 +287,10 @@ fn cmd_doctor(opts: CliOptions) -> Result<(), String> {
     );
     let wal = opts.wal.clone().unwrap_or_else(|| home.join("sessions").join("default.wal"));
     if wal.exists() {
-        let cfg = build_runtime_config(&opts, home.join("config.json").exists())?;
+        let mut cfg = build_runtime_config(&opts, home.join("config.json").exists())?;
+        if opts.wal.is_none() {
+            cfg.secret_key = resolve_sovereign_key(Some(&home), &opts.workspace);
+        }
         match audit_wal_file(&wal, &cfg.secret_key) {
             Ok((entries, sum)) => println!(
                 "  WAL audit: OK ({} events, {} collapses, {} refused)",
@@ -878,7 +888,10 @@ fn cmd_audit(opts: CliOptions) -> Result<(), String> {
         .map(PathBuf::from)
         .or(opts.wal.clone())
         .unwrap_or_else(|| effective_home(&opts).join("sessions").join("default.wal"));
-    let cfg = build_runtime_config(&opts, false)?;
+    let mut cfg = build_runtime_config(&opts, false)?;
+    if opts.positional.is_empty() && opts.wal.is_none() {
+        cfg.secret_key = resolve_sovereign_key(Some(&effective_home(&opts)), &opts.workspace);
+    }
     let (entries, summary) = audit_wal_file(&wal_path, &cfg.secret_key)?;
     println!(
         "SPHIST/1 AUDIT VERIFIED: path={} events={} committed={} refused={} collapses={} origin_g0={}",
@@ -908,7 +921,10 @@ fn cmd_hive_rl(opts: CliOptions) -> Result<(), String> {
         .clone()
         .unwrap_or_else(|| effective_home(&opts).join("skills").join(&opts.skill));
 
-    let cfg = build_runtime_config(&opts, false)?;
+    let mut cfg = build_runtime_config(&opts, false)?;
+    if opts.positional.is_empty() && opts.wal.is_none() {
+        cfg.secret_key = resolve_sovereign_key(Some(&effective_home(&opts)), &opts.workspace);
+    }
     let (entries, summary) = audit_wal_file(&wal_path, &cfg.secret_key)?;
     if summary.origin_zero_collapses == 0 {
         return Err(

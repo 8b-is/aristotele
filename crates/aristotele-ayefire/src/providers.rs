@@ -418,11 +418,43 @@ pub fn detect_available_providers() -> Vec<ProviderStatus> {
 }
 
 /// Probe providers incorporating API keys persisted inside `config.json`.
+/// Loopback ports (`127.0.0.1`) are probed concurrently with a 15ms timeout to avoid serial blocking.
 pub fn detect_available_providers_with_keys(saved_keys: &[(String, String)]) -> Vec<ProviderStatus> {
-    let mut out = Vec::with_capacity(PROVIDER_PRESETS.len());
     let has_curl = find_binary("curl").is_some();
 
-    for p in PROVIDER_PRESETS {
+    let loopback_targets: Vec<(usize, &'static str)> = PROVIDER_PRESETS
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.base_url.starts_with("http://127.0.0.1:"))
+        .map(|(idx, p)| {
+            let hp = p
+                .base_url
+                .trim_start_matches("http://")
+                .split('/')
+                .next()
+                .unwrap_or("127.0.0.1:80");
+            (idx, hp)
+        })
+        .collect();
+
+    let mut loopback_up = vec![false; PROVIDER_PRESETS.len()];
+    std::thread::scope(|scope| {
+        let handles: Vec<(usize, _)> = loopback_targets
+            .iter()
+            .map(|&(idx, hp)| {
+                (
+                    idx,
+                    scope.spawn(move || tcp_probe_fast(hp, Duration::from_millis(15))),
+                )
+            })
+            .collect();
+        for (idx, h) in handles {
+            loopback_up[idx] = h.join().unwrap_or(false);
+        }
+    });
+
+    let mut out = Vec::with_capacity(PROVIDER_PRESETS.len());
+    for (idx, p) in PROVIDER_PRESETS.iter().enumerate() {
         let has_saved_key = saved_keys
             .iter()
             .any(|(k, v)| k.eq_ignore_ascii_case(p.id) && !v.trim().is_empty());
@@ -444,8 +476,7 @@ pub fn detect_available_providers_with_keys(saved_keys: &[(String, String)]) -> 
                     .split('/')
                     .next()
                     .unwrap_or("127.0.0.1:80");
-                let up = tcp_probe_fast(host_port, Duration::from_millis(45));
-                if up {
+                if loopback_up[idx] {
                     (true, format!("listening at {host_port}"))
                 } else {
                     (false, format!("not running on {host_port}"))

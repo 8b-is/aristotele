@@ -187,7 +187,7 @@ pre.code{background:var(--bg);border:1px solid var(--line);border-radius:10px;pa
     <div class="sb-top">
       <div class="brand-row">
         <div class="brand"><span class="logo-mark">0x62</span><span>Aristotele</span></div>
-        <span class="pill" id="sb-ver">v0.4</span>
+        <span class="pill" id="sb-ver">v0.5.0</span>
       </div>
       <button class="new-chat-btn" onclick="createNewChat()">+ New Chat</button>
       <input class="sb-search" id="chat-filter" placeholder="Search conversations..." oninput="renderSessionList()">
@@ -1360,7 +1360,8 @@ document.getElementById('chat-input').addEventListener('keydown', e => {
   const localTheme = localStorage.getItem('aristotele_theme') || 'midnight-honey';
   applyTheme(localTheme, false);
   try {
-    const [settings, conns] = await Promise.all([api('/v1/settings'), api('/v1/connectors')]);
+    const [health, settings, conns] = await Promise.all([api('/health'), api('/v1/settings'), api('/v1/connectors')]);
+    if (health && health.version) document.getElementById('sb-ver').textContent = 'v' + health.version;
     S.settings = settings;
     if (settings.theme && !localStorage.getItem('aristotele_theme')) applyTheme(settings.theme, false);
     setDevMode(!!settings.developer_mode, false);

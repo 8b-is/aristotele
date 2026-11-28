@@ -56,4 +56,4 @@ if (-not ($UserPath -split ";" | Where-Object { $_ -eq $InstallDir })) {
 }
 
 & $BinPath setup --non-interactive
-Write-Host "[aristotele-install] Done! Restart your terminal or run: aristotele chat"
+Write-Host "[aristotele-install] Done! Restart your terminal and run: aristotele app (Web Studio) | aristotele tui (Terminal UI)"

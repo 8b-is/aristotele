@@ -1,7 +1,7 @@
 //! `O(1)` hash-addressed `EngramTable` backed by `kolibry-core::EngramHasher` & base-243 `pack5`.
 
 use aristotele_spherepop::{bfp64_xorfold, ct_eq_24, hash_24};
-use kolibry_core::{EngramHasher, Trit, ospop_pack5_row, ospop_unpack5_row};
+use kolibry_core::{EngramHasher, Trit, ospop_pack5_row};
 
 /// Normalized prompt N-gram tokenizer producing up to 16 token hashes without heap allocation.
 pub fn prompt_to_token_hashes(prompt: &[u8], out: &mut [u32; 16]) -> usize {
@@ -155,22 +155,15 @@ impl<const CAP: usize, const FP_BYTES: usize> EngramTable<CAP, FP_BYTES> {
         out
     }
 
-    /// Verify a stored `pack5` fingerprint unpacks cleanly against expected trits.
+    /// Verify a stored canonical `pack5` fingerprint against the derived base-243 encoding.
+    #[inline]
     pub fn verify_pack5_fingerprint(
         key_hash: &[u8; 24],
         bfp64_fold: u64,
         packed: &[u8; FP_BYTES],
     ) -> bool {
         let expected = Self::encode_pack5_fingerprint(key_hash, bfp64_fold);
-        let mut trits_a = [Trit::Zero; 64];
-        let mut trits_b = [Trit::Zero; 64];
-        let n = (FP_BYTES * 5).min(64);
-        if ospop_unpack5_row(&expected, n, &mut trits_a[..n]).is_err()
-            || ospop_unpack5_row(packed, n, &mut trits_b[..n]).is_err()
-        {
-            return false;
-        }
-        trits_a[..n] == trits_b[..n]
+        expected == *packed
     }
 
     /// Insert or update an Originist (`origin_gen == 0`) or witnessed Engram entry.

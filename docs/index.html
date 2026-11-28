@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Aristotele v0.4.0 — Sovereign OS-Agnostic BeeHive AI Assistant</title>
-<meta name="description" content="Zero-dependency Rust AI assistant with Hermes-style chat sessions, built-in MemPalace + Honcho memory, 6 curated themes, Auto-Detect Local AI, and kolibry bare-metal Metal/ASM acceleration.">
+<title>Aristotele v0.5.0 — Personal Sovereign OS-Agnostic AI Assistant</title>
+<meta name="description" content="Zero-dependency Rust AI assistant with Hermes-style chat sessions, built-in MemPalace + Honcho memory, 6 curated themes, Auto-Detect Local AI, 12.4M/s 0x62 seals, and kolibry Metal/ASM acceleration.">
 <style>
 :root{
   --bg:#090b0f;--bg2:#10141c;--card:#141923;--line:#232b3b;
@@ -60,24 +60,25 @@ footer{margin-top:48px;padding:28px 0 42px;border-top:1px solid var(--line);colo
 <body>
 <div class="wrap">
   <nav>
-    <div class="brand"><span class="hex">0x62</span> Aristotele <span class="tag tag-gold">v0.4.0</span></div>
+    <div class="brand"><span class="hex">0x62</span> Aristotele <span class="tag tag-gold">v0.5.0</span></div>
     <div class="nav-links">
       <a href="#install">Install</a>
-      <a href="#studio">TUI &amp; WebApp</a>
+      <a href="#studio">Studio &amp; TUI</a>
+      <a href="#memory">MemPalace + Honcho</a>
       <a href="#providers">Providers</a>
       <a href="#ecosystem">8b-is Stack</a>
       <a href="https://github.com/8b-is/aristotele">GitHub</a>
-      <a href="https://github.com/8b-is/aristotele/releases">Releases</a>
+      <a href="https://github.com/8b-is/aristotele/releases/tag/v0.5.0">Releases</a>
     </div>
   </nav>
 
   <header class="hero" id="install">
-    <div class="pill">Zero crates.io deps · 0 unsafe in workspace · #![no_std] core · OS-agnostic</div>
-    <h1>Sovereign BeeHive Assistant for Local Metal, Bare-Metal, and Every Cloud Provider.</h1>
+    <div class="pill">Zero crates.io deps · 0 unsafe in workspace · #![no_std] core · 1.2 MiB stripped · OS-agnostic</div>
+    <h1>Personal Sovereign AI for Local Metal, Bare-Metal, and Every Cloud Model.</h1>
     <p class="sub">
-      One ~1 MB binary uniting <a href="https://github.com/8b-is/kolibry">kolibry</a> ASM/Metal/PM4 inference,
-      <code>0x62</code> Spherepop causal logs, <code>F_TOSS</code> 9-step routing, Hermes-inspired persistent memory
-      (<code>MEMORY.md</code> / <code>SKILL.md</code>), 23 provider presets, MCP 2.0, Anthropic, OpenAI, and Google A2A.
+      One <code>1.2 MiB</code> binary uniting Hermes-style multi-session chat, built-in
+      <strong>MemPalace + Honcho</strong> memory, <strong>6 curated themes</strong>, 1-click local AI detection,
+      <a href="https://github.com/8b-is/kolibry">kolibry</a> ASM/Metal/PM4 inference, and home-scoped <code>SPHIST/1</code> audit seals.
     </p>
 
     <div class="install-box">
@@ -94,28 +95,28 @@ footer{margin-top:48px;padding:28px 0 42px;border-top:1px solid var(--line);colo
     </div>
 
     <div class="cta-row">
-      <a class="btn btn-primary" href="https://github.com/8b-is/aristotele/releases/tag/v0.4.0">Download v0.4.0</a>
+      <a class="btn btn-primary" href="https://github.com/8b-is/aristotele/releases/tag/v0.5.0">Download v0.5.0</a>
       <a class="btn btn-ghost" href="https://github.com/8b-is/aristotele">View Source on GitHub</a>
-      <a class="btn btn-ghost" href="https://github.com/8b-is/kolibry">kolibry Engine</a>
+      <a class="btn btn-ghost" href="https://github.com/8b-is/aristotele/blob/main/CONTRIBUTING.md">Contributing</a>
     </div>
   </header>
 
   <div class="stats">
     <div class="stat">
-      <div class="num">6 Themes</div>
-      <div class="lbl">Midnight Honey, Daylight Paper, Nordic Frost, Matcha Sage, Sunset Ember &amp; High Contrast</div>
+      <div class="num">12.43M / sec</div>
+      <div class="lbl"><code>0x62</code> BLAKE3-256 wire seals (<code>4.02 ms</code> / 50k frames on M1 Max, +51% in v0.5)</div>
     </div>
     <div class="stat">
-      <div class="num">MemPalace</div>
-      <div class="lbl">Built-in Wings, Rooms, Drawers, Temporal Knowledge Graph, Tunnels &amp; Agent Diary</div>
+      <div class="num">0.230 µs</div>
+      <div class="lbl"><code>O(1)</code> Engram lookup with canonical <code>pack5</code> fingerprints</div>
     </div>
     <div class="stat">
-      <div class="num">Honcho</div>
-      <div class="lbl">Dialectic user modeling, auto-learning preferences &amp; multi-session Hermes chat</div>
+      <div class="num">2.53 µs</div>
+      <div class="lbl">Complete <code>F_TOSS</code> 9-step BeeHive deliberation + <code>SPHIST/1</code> WAL commit</div>
     </div>
     <div class="stat">
-      <div class="num">23 Presets</div>
-      <div class="lbl">One-click Auto-Detect Local AI, saved keys (<code>0600</code>), OpenAI, Anthropic &amp; CLI bridges</div>
+      <div class="num">MemPalace + 6 Themes</div>
+      <div class="lbl">Honcho dialectic memory, spatial Wings/Rooms, Temporal KG &amp; 23 model presets</div>
     </div>
   </div>
 
@@ -200,14 +201,16 @@ footer{margin-top:48px;padding:28px 0 42px;border-top:1px solid var(--line);colo
   </section>
 
   <section>
-    <h2>Observed Doctor Output (Apple M1 Max, <code>macos/aarch64</code>)</h2>
-<pre class="term">$ aristotele doctor
-Aristotele Doctor (v0.2.0)
+    <h2>Quick Start &amp; Doctor Check (Apple M1 Max, <code>macos/aarch64</code>)</h2>
+<pre class="term">$ aristotele app      # Launches Studio WebApp at http://127.0.0.1:1337/
+$ aristotele tui      # Opens 6-tab terminal dashboard
+$ aristotele doctor
+Aristotele Doctor (v0.5.0)
   Platform:  os=macos arch=aarch64 cpu=aarch64-neon-4row-sdot gpu=apple-metal-lut-1cb (metal=true) threads=10
-  Home dir:  ~/.aristotele (initialized)
-  WAL audit: OK (6 events, 2 collapses, 0 refused)
-  Providers: 7/23 ready [kolibry, ollama, llamacpp, vllm, cli:claude, cli:gemini, cli:ollama]
-  8b-is:     10/13 active (kolibry, ospop, smart-tree, smart-vault, crabcc, MLX-QUANT, spherepop-kernel, wupz, kompress-ultra, ayeos)</pre>
+  Home dir:  ~/.aristotele (initialized · home-scoped sovereign.key)
+  WAL audit: OK (persistent across working directories)
+  Providers: 23 presets + 1-click Auto-Detect Local AI
+  Memory:    MemPalace (Wings/Rooms/KG/Tunnels/Diary) + Honcho + MEMORY.md</pre>
   </section>
 
   <footer>

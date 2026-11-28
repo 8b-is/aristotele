@@ -2,6 +2,25 @@
 
 All notable changes to **Aristotele** are documented in this file.
 
+## [0.5.0] - 2026-11-28
+
+### Fixed
+- **Cross-Directory `default.wal` Stability & Legacy Recovery (`runtime.rs`, `main.rs`):**
+  - Persisted a dedicated 32-byte home-scoped key at `<home>/sovereign.key` (`0600` on Unix; overridable via `ARISTOTELE_KEY`) via `resolve_sovereign_key` and `RuntimeConfig::for_home_and_workspace`, so launching `aristotele app`, `tui`, `ask`, `audit`, `doctor`, or `hive-rl` from any directory verifies the same `~/.aristotele/sessions/default.wal`.
+  - When encountering an older workspace-keyed WAL (`InvalidWitnessSeal`), runtime startup archives the prior file safely to `<wal_path>.legacy-<epoch>.bak` and initializes a fresh home-keyed WAL instead of aborting. `aristotele audit` remains strict.
+
+### Changed / Performance
+- **BLAKE3 Single-Block Fast Path & Compile-Time Schedule (`aristotele-spherepop/src/blake3.rs`):**
+  - Replaced runtime `permute()` copies with a compile-time `MSG_SCHEDULE` table and inline `round_indexed`, plus a direct single-block path for `<= 64`-byte inputs (eliminating `cv_stack` zeroing on `0x62` seals and `SPHIST/1` hashes).
+- **`O(1)` Engram Canonical `pack5` Check (`aristotele-beehive/src/engram.rs`):**
+  - Eliminated two redundant `ospop_unpack5_row` decode loops per Engram lookup via direct canonical byte comparison.
+- **Zero-Jitter Blocking HTTP & Parallel Loopback Probing (`server.rs`, `providers.rs`, `runtime.rs`):**
+  - Removed the 10ms `WouldBlock` poll loop in `spawn_http_server` / `serve_http`, enabled `TCP_NODELAY`, and parallelized `127.0.0.1` provider port probes with `std::thread::scope` (`15ms` timeout).
+- **Release Binary Size (`Cargo.toml`):** Enabled symbol stripping (`strip = "symbols"`) in `[profile.release]`.
+
+### Documentation & Tooling
+- Aligned `README.md`, `CONTRIBUTING.md`, `docs/index.html`, `scripts/install.sh`, and `scripts/install.ps1` around clear installation, everyday quick-start vs. developer commands, `MemPalace` + `Honcho`, and verified `v0.5.0` benchmarks.
+
 ## [0.4.0] - 2026-11-28
 
 ### Added

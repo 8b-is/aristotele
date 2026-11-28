@@ -47,7 +47,6 @@ pub fn spawn_http_server(
     bind_addr: &str,
 ) -> io::Result<ServerHandle> {
     let listener = TcpListener::bind(bind_addr)?;
-    listener.set_nonblocking(true)?;
     let addr = listener.local_addr()?;
     let stop = Arc::new(AtomicBool::new(false));
     let stop_flag = Arc::clone(&stop);
@@ -66,7 +65,6 @@ pub fn spawn_http_server(
 /// Block the current thread serving AyeFire HTTP endpoints until process termination.
 pub fn serve_http(runtime: Arc<AristoteleRuntime>, bind_addr: &str) -> io::Result<()> {
     let listener = TcpListener::bind(bind_addr)?;
-    listener.set_nonblocking(true)?;
     let never = AtomicBool::new(false);
     accept_loop(listener, runtime, &never);
     Ok(())
@@ -81,7 +79,7 @@ fn accept_loop(listener: TcpListener, runtime: Arc<AristoteleRuntime>, stop: &At
                 }
                 let rt = Arc::clone(&runtime);
                 thread::spawn(move || {
-                    let _ = stream.set_nonblocking(false);
+                    let _ = stream.set_nodelay(true);
                     let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
                     let _ = stream.set_write_timeout(Some(Duration::from_secs(15)));
                     if let Ok(req) = read_http_request(&mut stream) {
@@ -89,9 +87,6 @@ fn accept_loop(listener: TcpListener, runtime: Arc<AristoteleRuntime>, stop: &At
                         let _ = resp.write_to_stream(&mut stream);
                     }
                 });
-            }
-            Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
-                thread::sleep(Duration::from_millis(10));
             }
             Err(_) => break,
         }
@@ -1676,5 +1671,83 @@ mod tests {
         assert_eq!(loop_resp.status, 400);
 
         let _ = std::fs::remove_dir_all(&tmp_home);
+    }
+
+    #[test]
+    fn cross_directory_home_wal_continuity_and_legacy_recovery() {
+        let base = std::env::temp_dir().join(format!("aristotele_wal_xdir_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let home = base.join("home");
+        let dir_a = base.join("workspace_a");
+        let dir_b = base.join("workspace_b");
+        std::fs::create_dir_all(&dir_a).unwrap();
+        std::fs::create_dir_all(&dir_b).unwrap();
+        let wal_path = home.join("sessions").join("default.wal");
+
+        // 1. Open from workspace A and record a turn.
+        {
+            let mut cfg_a = RuntimeConfig::for_home_and_workspace(
+                Some(home.clone()),
+                dir_a.clone(),
+                CapabilityRung::Rung1WorkspaceRead,
+            );
+            cfg_a.wal_path = Some(wal_path.clone());
+            let rt_a = AristoteleRuntime::open(cfg_a).unwrap();
+            let _ = rt_a.handle_chat("hello from dir a", None).unwrap();
+        }
+        assert!(home.join("sovereign.key").exists());
+
+        // 2. Reopen the SAME home from DIFFERENT workspace B and continue WAL seamlessly.
+        {
+            let mut cfg_b = RuntimeConfig::for_home_and_workspace(
+                Some(home.clone()),
+                dir_b.clone(),
+                CapabilityRung::Rung1WorkspaceRead,
+            );
+            cfg_b.wal_path = Some(wal_path.clone());
+            let rt_b = AristoteleRuntime::open(cfg_b).unwrap();
+            let _ = rt_b.handle_chat("hello from dir b", None).unwrap();
+            let sum = rt_b.sphist_summary().unwrap();
+            assert_eq!(sum.collapse_count, 2);
+        }
+
+        // 3. Overwrite WAL with an unrelated legacy key and verify graceful archive + recovery.
+        {
+            let legacy_key = [0x99u8; 32];
+            let mut legacy_cfg = RuntimeConfig::for_workspace(
+                dir_a.clone(),
+                CapabilityRung::Rung1WorkspaceRead,
+            );
+            legacy_cfg.secret_key = legacy_key;
+            legacy_cfg.wal_path = Some(wal_path.clone());
+            std::fs::remove_file(&wal_path).unwrap();
+            let legacy_rt = AristoteleRuntime::open(legacy_cfg).unwrap();
+            let _ = legacy_rt.handle_chat("legacy sealed", None).unwrap();
+        }
+
+        {
+            let mut cfg_recover = RuntimeConfig::for_home_and_workspace(
+                Some(home.clone()),
+                dir_b,
+                CapabilityRung::Rung1WorkspaceRead,
+            );
+            cfg_recover.wal_path = Some(wal_path.clone());
+            let rt_rec = AristoteleRuntime::open(cfg_recover).unwrap();
+            let _ = rt_rec.handle_chat("fresh home turn", None).unwrap();
+            let sum = rt_rec.sphist_summary().unwrap();
+            assert_eq!(sum.collapse_count, 1);
+
+            let archived = std::fs::read_dir(home.join("sessions"))
+                .unwrap()
+                .flatten()
+                .any(|e| {
+                    e.file_name()
+                        .to_string_lossy()
+                        .contains(".legacy-")
+                });
+            assert!(archived, "expected .legacy-*.bak WAL archive");
+        }
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
