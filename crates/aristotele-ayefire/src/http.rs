@@ -9,7 +9,7 @@ const MAX_HTTP_HEADER_BYTES: usize = 64 * 1024;
 const MAX_HTTP_BODY_BYTES: usize = 8 * 1024 * 1024;
 const MAX_HTTP_HEADERS: usize = 128;
 
-const STUDIO_CSP: &str = "default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://www.google.com https://www.gstatic.com/recaptcha/ https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; worker-src 'self'; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://*.gstatic.com https://www.google.com http://127.0.0.1:8180 http://localhost:8180 http://127.0.0.1:9099 http://localhost:9099; frame-src https://www.google.com https://www.recaptcha.net https://*.firebaseapp.com https://accounts.google.com; font-src 'self' data:; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+const STUDIO_CSP: &str = "default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://www.google.com https://www.gstatic.com/recaptcha/ https://apis.google.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; media-src 'self' blob: data:; worker-src 'self' blob:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://*.gstatic.com https://www.google.com https://router.huggingface.co https://huggingface.co https://cdn.jsdelivr.net http://127.0.0.1:8180 http://localhost:8180 http://127.0.0.1:9099 http://localhost:9099 http://127.0.0.1:8880 http://localhost:8880; frame-src https://www.google.com https://www.recaptcha.net https://*.firebaseapp.com https://accounts.google.com; font-src 'self' data:; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct HttpRequest {
@@ -84,6 +84,17 @@ impl HttpResponse {
             extra_headers: Vec::new(),
             cors_origin: None,
             body: Vec::new(),
+        }
+    }
+
+    pub fn bytes(status: u16, content_type: &'static str, body: Vec<u8>) -> Self {
+        Self {
+            status,
+            status_text: reason_phrase(status),
+            content_type,
+            extra_headers: Vec::new(),
+            cors_origin: None,
+            body,
         }
     }
 
@@ -480,6 +491,12 @@ impl CoopOpenAiClient {
     }
 
     pub fn post_json(&self, path: &str, json_body: &str) -> Result<String, String> {
+        let (_status, decoded) = self.post_raw_bytes(path, json_body)?;
+        String::from_utf8(decoded).map_err(|_| "non-UTF8 HTTP response body".to_string())
+    }
+
+    /// POST JSON to an HTTP/1.1 endpoint and return `(status_code, decoded_body_bytes)`.
+    pub fn post_raw_bytes(&self, path: &str, json_body: &str) -> Result<(u16, Vec<u8>), String> {
         if path.chars().any(|c| matches!(c, '\r' | '\n' | '\0') || c.is_whitespace()) {
             return Err("invalid HTTP request path".to_string());
         }
@@ -521,6 +538,12 @@ Connection: close\r\n",
             .ok_or_else(|| "malformed HTTP response (missing header separator)".to_string())?;
         let head = std::str::from_utf8(&raw[..header_end])
             .map_err(|_| "non-UTF8 HTTP response headers".to_string())?;
+        let status = head
+            .lines()
+            .next()
+            .and_then(|l| l.split_whitespace().nth(1))
+            .and_then(|s| s.parse::<u16>().ok())
+            .unwrap_or(500);
         let body_bytes = &raw[header_end + 4..];
 
         let is_chunked = head.lines().any(|line| {
@@ -532,7 +555,7 @@ Connection: close\r\n",
         } else {
             body_bytes.to_vec()
         };
-        String::from_utf8(decoded).map_err(|_| "non-UTF8 HTTP response body".to_string())
+        Ok((status, decoded))
     }
 }
 

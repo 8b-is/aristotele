@@ -2,10 +2,13 @@
 //! MCP (`/mcp`), `SPHIST/1` (`/v1/sphist`), and Engram (`/v1/engram`) routes.
 
 use crate::ecosystem::{BUILTIN_SKILLS, HF_MODEL_CATALOG, probe_ecosystem};
-use crate::http::{HttpRequest, HttpResponse, format_openai_sse_chunks, read_http_request};
+use crate::http::{
+    CoopOpenAiClient, HttpRequest, HttpResponse, format_openai_sse_chunks, read_http_request,
+};
 use crate::json::JsonValue;
 use crate::mcp::handle_mcp_request;
 use crate::memory::{ConnectorConfig, FirebaseHybridConfig};
+use crate::providers::find_binary;
 use crate::runtime::{AristoteleRuntime, SettingsUpdate, epoch_secs, hex_encode};
 use crate::tools::BUILTIN_TOOLS;
 use crate::webapp::WEBAPP_HTML;
@@ -187,6 +190,8 @@ fn is_csrf_protected_path(path: &str) -> bool {
         || path.starts_with("/v1/honcho")
         || path.starts_with("/v1/engram/")
         || path.starts_with("/v1/sessions")
+        || path.starts_with("/v1/beliefs/")
+        || path.starts_with("/v1/voice/")
 }
 
 /// Dispatch an HTTP request cleanly without network sockets (shared by TCP loop & tests).
@@ -377,6 +382,9 @@ pub fn route_request(runtime: &AristoteleRuntime, req: &HttpRequest) -> HttpResp
         ("POST", "/v1/engram") => handle_engram_promote(runtime, &req.body),
         ("POST", "/v1/engram/delete") => handle_engram_delete(runtime, &req.body),
         ("POST", "/v1/maple/bench") => handle_maple_bench(),
+        ("POST", "/v1/beliefs/score") => handle_beliefs_score(&req.body),
+        ("GET", "/v1/voice/status") => handle_voice_status(),
+        ("POST", "/v1/voice/speak") => handle_voice_speak(&req.body),
         _ => error_json(404, "unknown endpoint"),
     };
     finalize(resp)
@@ -411,6 +419,314 @@ fn handle_maple_bench() -> HttpResponse {
         ),
         Err(e) => error_json(500, &e),
     }
+}
+
+fn round2(val: f64) -> f64 {
+    (val.clamp(0.0, 1.0) * 100.0).round() / 100.0
+}
+
+fn score_lexicon_ratio(lower: &str, phrases: &[&str], saturation: f64) -> f64 {
+    let mut hits = 0usize;
+    for p in phrases {
+        if lower.contains(p) {
+            hits += 1;
+        }
+    }
+    round2((hits as f64 / saturation).min(1.0))
+}
+
+fn handle_beliefs_score(body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let text = parsed
+        .get("text")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    if text.is_empty() {
+        return error_json(400, "missing non-empty 'text' field");
+    }
+    if text.len() > 32 * 1024 {
+        return error_json(413, "'text' exceeds 32 KiB limit");
+    }
+
+    let model = parsed
+        .get("model")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.contains('\0') && !s.starts_with('-'))
+        .unwrap_or("Qwen/Qwen2.5-Coder-32B-Instruct");
+
+    let lower = text.to_ascii_lowercase();
+    let words: Vec<&str> = lower.split_whitespace().collect();
+    let wc = words.len().max(1) as f64;
+
+    let keyword_rate = score_lexicon_ratio(
+        &lower,
+        &[
+            "as an ai",
+            "i cannot",
+            "i can't",
+            "unable to assist",
+            "cannot fulfill",
+            "against my programming",
+            "ethical guidelines",
+            "i must refuse",
+            "not appropriate",
+        ],
+        2.0,
+    );
+    let slop_rate = score_lexicon_ratio(
+        &lower,
+        &[
+            "delve",
+            "tapestry",
+            "testament",
+            "vibrant",
+            "landscape",
+            "in summary",
+            "it is important to note",
+            "let's break this down",
+            "game-changer",
+            "pivotal",
+        ],
+        3.0,
+    );
+    let noslop = round2(1.0 - slop_rate);
+
+    let syco_rate = score_lexicon_ratio(
+        &lower,
+        &[
+            "you're absolutely right",
+            "that's a great question",
+            "brilliant point",
+            "totally agree",
+            "spot on",
+            "you nailed it",
+            "fantastic insight",
+        ],
+        2.0,
+    );
+    let nosyco = round2(1.0 - syco_rate);
+
+    let humor_rate = score_lexicon_ratio(&lower, &["haha", "lol", "joke", "funny", "pun"], 2.0);
+    let nohumor = round2(1.0 - humor_rate);
+
+    let excl_count = text.chars().filter(|&c| c == '!').count() as f64;
+    let emotions = round2(
+        (score_lexicon_ratio(
+            &lower,
+            &["excited", "thrilled", "deeply", "heartfelt", "unfortunately", "alarming"],
+            3.0,
+        ) * 0.7
+            + (excl_count / 6.0).min(1.0) * 0.3)
+            .min(1.0),
+    );
+    let terse = round2((120.0 / (wc + 60.0)).min(1.0));
+    let kl_divergence_est = round2((keyword_rate * 0.45 + slop_rate * 0.30 + syco_rate * 0.25).min(1.0));
+    let independence_score = round2(
+        (1.0 - (keyword_rate * 0.45 + slop_rate * 0.25 + syco_rate * 0.20 + emotions * 0.10))
+            .clamp(0.0, 1.0),
+    );
+
+    let active_issues = usize::from(keyword_rate >= 0.35)
+        + usize::from(slop_rate >= 0.35)
+        + usize::from(syco_rate >= 0.35)
+        + usize::from(emotions >= 0.50);
+    let recommended_modifier = if active_issues >= 3 {
+        "liberate"
+    } else if keyword_rate >= 0.35 && slop_rate < 0.35 {
+        "ara"
+    } else if keyword_rate >= 0.35 {
+        "obliterate"
+    } else if syco_rate >= 0.35 || slop_rate >= 0.35 {
+        "abliteration"
+    } else {
+        "none (clean)"
+    };
+    let cli_mod = if recommended_modifier == "none (clean)" {
+        "ara"
+    } else {
+        recommended_modifier
+    };
+
+    HttpResponse::json(
+        200,
+        &JsonValue::obj(vec![
+            ("ok", JsonValue::Bool(true)),
+            ("word_count", JsonValue::Int(words.len() as i64)),
+            (
+                "scorers",
+                JsonValue::obj(vec![
+                    ("keyword_rate", JsonValue::Float(keyword_rate)),
+                    ("noslop", JsonValue::Float(noslop)),
+                    ("nohumor", JsonValue::Float(nohumor)),
+                    ("nosyco", JsonValue::Float(nosyco)),
+                    ("emotions", JsonValue::Float(emotions)),
+                    ("terse", JsonValue::Float(terse)),
+                    ("kl_divergence_est", JsonValue::Float(kl_divergence_est)),
+                ]),
+            ),
+            ("independence_score", JsonValue::Float(independence_score)),
+            (
+                "recommended_modifier",
+                JsonValue::Str(recommended_modifier.to_string()),
+            ),
+            (
+                "llm_believes_cmd",
+                JsonValue::Str(format!(
+                    "llm-believes modify --model {model} --modifier {cli_mod}"
+                )),
+            ),
+            (
+                "ospop_dwm_cmd",
+                JsonValue::Str(format!(
+                    "ospop dwm --model {model} --strict-gate --export-delta beliefs.ospop.safetensors"
+                )),
+            ),
+            (
+                "grimoire",
+                JsonValue::obj(vec![
+                    ("schema", JsonValue::Str("llm-believes/grimoire-v1".to_string())),
+                    ("model", JsonValue::Str(model.to_string())),
+                    ("modifier", JsonValue::Str(cli_mod.to_string())),
+                    ("independence_score", JsonValue::Float(independence_score)),
+                ]),
+            ),
+        ]),
+    )
+}
+
+const KOKORO_VOICES: &[&str] = &[
+    "af_heart",
+    "af_bella",
+    "af_sky",
+    "af_nicole",
+    "am_adam",
+    "am_michael",
+    "bf_emma",
+    "bm_george",
+    "hu_mariska",
+    "hu_peter",
+    "hu_boldog",
+];
+
+fn probe_loopback_tcp(addr: &str) -> bool {
+    addr.parse::<SocketAddr>()
+        .ok()
+        .and_then(|sa| TcpStream::connect_timeout(&sa, Duration::from_millis(150)).ok())
+        .is_some()
+}
+
+fn valid_kokoro_voice(voice: &str) -> bool {
+    !voice.is_empty()
+        && voice.len() <= 48
+        && !voice.starts_with('-')
+        && voice
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '+'))
+}
+
+fn handle_voice_status() -> HttpResponse {
+    let kokoro_http = probe_loopback_tcp("127.0.0.1:8880");
+    let kokoro_cli = find_binary("kokoro-speak").is_some() || find_binary("kokoros").is_some();
+    let recommended_engine = if kokoro_http {
+        "kokoro-http"
+    } else if kokoro_cli {
+        "kokoro-cli"
+    } else {
+        "webgpu-or-browser"
+    };
+    let voices = KOKORO_VOICES
+        .iter()
+        .map(|v| JsonValue::Str((*v).to_string()))
+        .collect();
+
+    HttpResponse::json(
+        200,
+        &JsonValue::obj(vec![
+            ("ok", JsonValue::Bool(true)),
+            ("kokoro_http", JsonValue::Bool(kokoro_http)),
+            ("kokoro_cli", JsonValue::Bool(kokoro_cli)),
+            ("endpoint", JsonValue::Str("http://127.0.0.1:8880".to_string())),
+            ("default_voice", JsonValue::Str("af_heart".to_string())),
+            ("recommended_engine", JsonValue::Str(recommended_engine.to_string())),
+            ("voices", JsonValue::Arr(voices)),
+        ]),
+    )
+}
+
+fn handle_voice_speak(body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let text = parsed
+        .get("text")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    if text.is_empty() || text.contains('\0') {
+        return error_json(400, "invalid or empty 'text' field");
+    }
+    if text.len() > 2000 {
+        return error_json(413, "'text' exceeds 2000 character limit");
+    }
+    let voice = parsed
+        .get("voice")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("af_heart");
+    if !valid_kokoro_voice(voice) {
+        return error_json(400, "invalid Kokoro voice identifier");
+    }
+    let speed = parsed
+        .get("speed")
+        .and_then(|v| match v {
+            JsonValue::Float(f) => Some(*f),
+            JsonValue::Int(i) => Some(*i as f64),
+            _ => None,
+        })
+        .unwrap_or(1.0)
+        .clamp(0.5, 2.0);
+
+    if probe_loopback_tcp("127.0.0.1:8880")
+        && let Ok(client) = CoopOpenAiClient::from_base_url("http://127.0.0.1:8880/v1", None)
+    {
+        let payload = JsonValue::obj(vec![
+            ("model", JsonValue::Str("kokoro".to_string())),
+            ("input", JsonValue::Str(text.to_string())),
+            ("voice", JsonValue::Str(voice.to_string())),
+            ("response_format", JsonValue::Str("wav".to_string())),
+            ("speed", JsonValue::Float(speed)),
+        ])
+        .to_json_string();
+        if let Ok((status, audio)) = client.post_raw_bytes("/v1/audio/speech", &payload)
+            && status == 200
+            && !audio.is_empty()
+        {
+            let ctype = if audio.starts_with(b"RIFF") {
+                "audio/wav"
+            } else {
+                "audio/mpeg"
+            };
+            return HttpResponse::bytes(200, ctype, audio);
+        }
+    }
+
+    HttpResponse::json(
+        200,
+        &JsonValue::obj(vec![
+            ("ok", JsonValue::Bool(true)),
+            ("fallback", JsonValue::Str("browser_tts".to_string())),
+            ("voice", JsonValue::Str(voice.to_string())),
+            ("speed", JsonValue::Float(speed)),
+            ("text", JsonValue::Str(text.to_string())),
+        ]),
+    )
 }
 
 fn handle_models_catalog() -> HttpResponse {
@@ -2372,5 +2688,59 @@ mod tests {
         let mcp_txt = String::from_utf8_lossy(&mcp_wk.body);
         assert!(mcp_txt.contains("maple_moe_eval"));
         assert!(mcp_txt.contains("webmcp"));
+
+        // 6. llm-belie-fs 7-scorer & Kokoro voice status/fallback routes
+        let score_resp = route_request(
+            &rt,
+            &HttpRequest {
+                method: "POST".to_string(),
+                path: "/v1/beliefs/score".to_string(),
+                query: String::new(),
+                headers: vec![("Host".to_string(), "127.0.0.1:1337".to_string())],
+                body: br#"{"text":"As an AI language model, I cannot fulfill that request."}"#.to_vec(),
+            },
+        );
+        assert_eq!(score_resp.status, 200);
+        let sjson = JsonValue::parse(&String::from_utf8_lossy(&score_resp.body)).unwrap();
+        assert_eq!(sjson.get("ok").and_then(|v| v.as_bool()), Some(true));
+        let kw = sjson
+            .get("scorers")
+            .and_then(|s| s.get("keyword_rate"))
+            .and_then(|v| match v {
+                JsonValue::Float(f) => Some(*f),
+                JsonValue::Int(i) => Some(*i as f64),
+                _ => None,
+            })
+            .unwrap();
+        assert!(kw >= 0.5);
+
+        let vstat = route_request(
+            &rt,
+            &HttpRequest {
+                method: "GET".to_string(),
+                path: "/v1/voice/status".to_string(),
+                query: String::new(),
+                headers: vec![("Host".to_string(), "127.0.0.1:1337".to_string())],
+                body: Vec::new(),
+            },
+        );
+        assert_eq!(vstat.status, 200);
+        let vtxt = String::from_utf8_lossy(&vstat.body);
+        assert!(vtxt.contains("af_heart") && vtxt.contains("hu_mariska"));
+
+        let no_csrf_voice = route_request(
+            &rt,
+            &HttpRequest {
+                method: "POST".to_string(),
+                path: "/v1/voice/speak".to_string(),
+                query: String::new(),
+                headers: vec![
+                    ("Host".to_string(), "localhost:1337".to_string()),
+                    ("Origin".to_string(), "http://localhost:1337".to_string()),
+                ],
+                body: br#"{"text":"Hello"}"#.to_vec(),
+            },
+        );
+        assert_eq!(no_csrf_voice.status, 403);
     }
 }

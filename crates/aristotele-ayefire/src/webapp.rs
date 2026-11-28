@@ -152,6 +152,15 @@ body.dev-on .dev-only{display:block!important}
 .seg button{border:none;background:none;color:var(--muted);padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
 .seg button.active{background:var(--accent);color:var(--accent-fg)}
 
+.hitl-banner{background:var(--panel2);border:1px solid var(--accent);border-radius:12px;padding:11px 14px;margin-bottom:8px;display:none;flex-direction:column;gap:8px;box-shadow:var(--shadow)}
+.hitl-banner.open{display:flex}
+.voice-panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:9px 12px;margin-bottom:8px;display:none;gap:8px;align-items:center;flex-wrap:wrap}
+.voice-panel.open{display:flex}
+.mic-btn.listening{background:var(--accent);color:var(--accent-fg);border-color:var(--accent);animation:arPulse 1.3s infinite}
+@keyframes arPulse{0%,100%{opacity:1}50%{opacity:.65}}
+.meter{height:8px;background:var(--panel2);border-radius:999px;overflow:hidden;border:1px solid var(--line)}
+.meter>span{display:block;height:100%;background:var(--accent);transition:width .2s}
+
 .att-strip{display:none;align-items:center;gap:8px;padding:6px 10px;background:var(--panel2);border:1px solid var(--line);border-radius:11px;margin-bottom:8px}
 .att-strip.show{display:flex}
 .att-strip img{width:40px;height:40px;object-fit:cover;border-radius:7px;border:1px solid var(--line)}
@@ -234,7 +243,7 @@ pre.code{background:var(--bg);border:1px solid var(--line);border-radius:10px;pa
     <div class="sb-nav">
       <button class="nav-btn active" data-view="chat" onclick="showView('chat')"><span class="nav-l" data-ic="chat"><span>Chat</span></span><span class="pill" id="nav-sess-cnt">0</span></button>
       <button class="nav-btn" data-view="memory" onclick="showView('memory')"><span class="nav-l" data-ic="brain"><span>Memory</span></span><span class="pill" id="nav-mem-cnt">0</span></button>
-      <button class="nav-btn" data-view="models" onclick="showView('models')"><span class="nav-l" data-ic="sparkles"><span>AI Models</span></span><span class="pill" id="nav-prov-cnt">24</span></button>
+      <button class="nav-btn" data-view="models" onclick="showView('models')"><span class="nav-l" data-ic="sparkles"><span>AI Models</span></span><span class="pill" id="nav-prov-cnt">25</span></button>
       <button class="nav-btn" data-view="apps" onclick="showView('apps')"><span class="nav-l" data-ic="plug"><span>Apps &amp; Tools</span></span><span class="pill" id="nav-conn-cnt">0</span></button>
       <button class="nav-btn" data-view="settings" onclick="showView('settings')"><span class="nav-l" data-ic="sliders"><span>Settings</span></span></button>
     </div>
@@ -265,9 +274,61 @@ pre.code{background:var(--bg);border:1px solid var(--line);border-radius:10px;pa
             <button id="rm-prefer_on_device" onclick="setQuickRoute('prefer_on_device')">Hybrid: Auto (Nano -> Cloud)</button>
             <button id="rm-only_on_device" onclick="setQuickRoute('only_on_device')">Private Only</button>
             <button id="rm-prefer_in_cloud" onclick="setQuickRoute('prefer_in_cloud')">Cloud First</button>
+            <button id="rm-hf_free" onclick="setQuickRoute('hf_free')">HF Free</button>
             <button id="rm-local_rust" onclick="setQuickRoute('local_rust')">Local / Configured AI</button>
           </div>
-          <span class="pill" id="nano-status-pill">Checking Gemini Nano...</span>
+          <div class="row" style="gap:6px;flex-wrap:wrap">
+            <select class="inp" id="hitl-mode" style="width:auto;padding:4px 8px;font-size:12px" title="Human-in-the-Loop Autonomy Policy">
+              <option value="auto">HITL: Auto Run</option>
+              <option value="checkpoint">HITL: Approve Turns</option>
+              <option value="private_guard">HITL: Guard Cloud Escalation</option>
+            </select>
+            <span class="pill" id="device-tier-pill" title="Detected device class &amp; recommended on-device tier">Detecting device...</span>
+            <span class="pill" id="nano-status-pill">Checking Gemini Nano...</span>
+          </div>
+        </div>
+        <div id="hitl-card" class="hitl-banner">
+          <div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <strong>Human-in-the-Loop Checkpoint</strong>
+            <span class="pill accent" id="hitl-route-pill">Pending Review</span>
+          </div>
+          <div id="hitl-summary" class="muted" style="font-size:12.5px"></div>
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn primary sm" id="btn-hitl-approve">Approve &amp; Run</button>
+            <button type="button" class="btn sm" id="btn-hitl-private">Force On-Device Private</button>
+            <button type="button" class="btn sm" id="btn-hitl-edit">Edit Prompt</button>
+            <button type="button" class="btn sm danger" id="btn-hitl-cancel">Cancel</button>
+          </div>
+        </div>
+        <div id="voice-panel" class="voice-panel">
+          <strong style="font-size:12.5px">Kokoro-82M Voice Studio</strong>
+          <select class="inp" id="voice-engine" style="width:auto;padding:4px 8px;font-size:12px" title="TTS Engine">
+            <option value="auto">Auto (Kokoro Local -> WebGPU -> Browser)</option>
+            <option value="webgpu">Browser WebGPU (Kokoro-82M)</option>
+            <option value="browser">Native Browser SpeechSynthesis</option>
+          </select>
+          <select class="inp" id="voice-select" style="width:auto;padding:4px 8px;font-size:12px" title="Kokoro Voice">
+            <option value="af_heart">af_heart (EN-US Warm)</option>
+            <option value="af_bella">af_bella (EN-US Crisp)</option>
+            <option value="af_sky">af_sky (EN-US Airy)</option>
+            <option value="af_nicole">af_nicole (EN-US Calm)</option>
+            <option value="am_adam">am_adam (EN-US Deep)</option>
+            <option value="am_michael">am_michael (EN-US Clear)</option>
+            <option value="bf_emma">bf_emma (EN-GB Clear)</option>
+            <option value="bm_george">bm_george (EN-GB Studio)</option>
+            <option value="hu_mariska">hu_mariska (Magyar)</option>
+            <option value="hu_peter">hu_peter (Magyar)</option>
+            <option value="hu_boldog">hu_boldog (Magyar)</option>
+          </select>
+          <select class="inp" id="voice-lang" style="width:auto;padding:4px 8px;font-size:12px" title="Dictation Language">
+            <option value="en-US">STT: en-US</option>
+            <option value="hu-HU">STT: hu-HU</option>
+          </select>
+          <label class="row" style="gap:4px;font-size:12px;margin:0">Speed <input type="range" id="voice-speed" min="0.8" max="1.5" step="0.1" value="1.0" style="width:74px"></label>
+          <label class="row" style="gap:4px;font-size:12px;margin:0"><input type="checkbox" id="voice-auto" style="width:auto"> Auto-Speak</label>
+          <button type="button" class="btn sm" id="btn-voice-test">Speak Test</button>
+          <button type="button" class="btn sm" id="btn-voice-webgpu">Load WebGPU Kokoro</button>
+          <span class="pill" id="voice-status">Ready</span>
         </div>
         <div class="att-strip" id="att-strip">
           <img id="att-img" alt="Attached preview">
@@ -278,7 +339,9 @@ pre.code{background:var(--bg);border:1px solid var(--line);border-radius:10px;pa
         <div class="composer">
           <input type="file" id="img-picker" accept="image/png,image/jpeg,image/webp,application/pdf,audio/mpeg,audio/wav,audio/ogg,video/mp4" style="display:none" onchange="onImagePicked(event)">
           <button class="btn sm" onclick="document.getElementById('img-picker').click()" title="Attach Image, PDF, Audio, or Video (Gemini Multimodal)"><span id="ic-img"></span></button>
-          <textarea id="chat-input" rows="2" placeholder="Ask anything, attach Image/PDF/Audio/Video, or press Cmd+K..."></textarea>
+          <button type="button" class="btn sm mic-btn" id="btn-voice-mic" title="Dictate prompt with microphone (STT)"><span id="ic-mic"></span></button>
+          <button type="button" class="btn sm" id="btn-voice-toggle" title="Toggle Kokoro-82M Voice Studio"><span id="ic-vol"></span></button>
+          <textarea id="chat-input" rows="2" placeholder="Ask anything, dictate by voice, attach media, or press Cmd+K..."></textarea>
           <button class="btn primary" onclick="sendChat()"><span id="ic-send"></span><span>Send</span></button>
         </div>
       </section>
@@ -436,12 +499,12 @@ pre.code{background:var(--bg);border:1px solid var(--line);border-radius:10px;pa
         </div>
       </section>
 
-      <!-- AI MODELS (FIREBASE HYBRID + 23 PRESETS) -->
+      <!-- AI MODELS (FIREBASE HYBRID + 25 PRESETS) -->
       <section id="view-models" class="view">
         <div class="page-head">
           <div>
             <h1>Hybrid AI &amp; Model Routing</h1>
-            <p>Combine <strong>Firebase AI Logic Hybrid Inference</strong> (On-Device Gemini Nano + Cloud Gemini) with Maple 20B-A1B MoE, local Ollama, LM Studio, or 24 presets.</p>
+            <p>Combine <strong>Firebase AI Logic</strong> &amp; <strong>Hugging Face Free Router</strong> with Device-Aware On-Device Downloads, Maple 20B-A1B MoE, Ollama, or 25 presets.</p>
           </div>
           <div class="row">
             <button class="btn primary" onclick="autoDetectProviders()">Auto-Detect Local AI</button>
@@ -510,7 +573,7 @@ pre.code{background:var(--bg);border:1px solid var(--line);border-radius:10px;pa
             <span>Firebase Authentication &amp; Cloud Firestore (<code>ailogic-74fae</code>)</span>
             <span class="pill" id="fb-auth-status">Signed Out</span>
           </h3>
-          <p class="muted" style="margin-top:0">Sign in with Email/Password or Google to sync sessions &amp; memory across devices under user-owned Firestore rules. Switch between <strong>Development</strong> (local Emulators <code>:9099</code>/<code>:8080</code>) and <strong>Production</strong>.</p>
+          <p class="muted" style="margin-top:0">Sign in with Email/Password or Google to sync sessions &amp; memory across devices under user-owned Firestore rules. Switch between <strong>Development</strong> (local Emulators <code>:9099</code>/<code>:8180</code>) and <strong>Production</strong>.</p>
           <div class="grid two">
             <div>
               <label>Environment &amp; Web App Target</label>
@@ -586,6 +649,50 @@ pre.code{background:var(--bg);border:1px solid var(--line);border-radius:10px;pa
           </div>
           <div id="lan-status" class="muted" style="margin-top:8px;font-size:12px"></div>
         </div>
+        <div class="card" id="hf-free-card" style="margin-bottom:16px">
+          <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+            <div>
+              <strong>Hugging Face Free Open Models Router (<code>router.huggingface.co/v1</code>)</strong>
+              <div class="muted" style="font-size:12px">Route free-tier open weights cleanly through Hugging Face Inference Providers, or store <code>HF_TOKEN</code> 0600 locally.</div>
+            </div>
+            <span class="pill good" id="hf-router-pill">Free Tier Ready</span>
+          </div>
+          <div class="grid two" style="margin-top:10px">
+            <div>
+              <label>Open-Weight Cloud Model</label>
+              <select class="inp" id="hf-free-model">
+                <option value="Qwen/Qwen2.5-Coder-32B-Instruct">Qwen/Qwen2.5-Coder-32B-Instruct (Coding &amp; Reasoning)</option>
+                <option value="meta-llama/Llama-3.3-70B-Instruct">meta-llama/Llama-3.3-70B-Instruct (General Frontier)</option>
+                <option value="deepseek-ai/DeepSeek-R1-Distill-Qwen-32B">deepseek-ai/DeepSeek-R1-Distill-Qwen-32B (Reasoning)</option>
+                <option value="google/gemma-3-27b-it">google/gemma-3-27b-it (Gemma 3 Open)</option>
+                <option value="Qwen/Qwen3-32B">Qwen/Qwen3-32B (Balanced Open)</option>
+                <option value="PeetPedro/qwen4_exp-8b-obliterated-abliterated-kompress-ultra">PeetPedro/qwen4_exp-8b-obliterated-abliterated-kompress-ultra</option>
+                <option value="eightb/nostd-rust-coder-ternary-engram-v1">eightb/nostd-rust-coder-ternary-engram-v1</option>
+              </select>
+            </div>
+            <div>
+              <label>Hugging Face Token (<code>HF_TOKEN</code>)</label>
+              <input class="inp" type="password" id="hf-free-token" placeholder="hf_... (optional if HF_TOKEN env set locally)">
+            </div>
+          </div>
+          <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px">
+            <button type="button" class="btn primary sm" id="btn-hf-use-chat">Activate HF Free Route</button>
+            <button type="button" class="btn sm" id="btn-hf-save-local">Save Token Locally</button>
+            <button type="button" class="btn sm" id="btn-hf-test">Test HF Router</button>
+          </div>
+          <div id="hf-free-out" class="muted" style="margin-top:8px;font-size:12px"></div>
+        </div>
+        <div class="card" id="device-advisor-card" style="margin-bottom:16px">
+          <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+            <div>
+              <strong>Device Detector &amp; On-Device Downloadable Models (Hybrid AI)</strong>
+              <div class="muted" style="font-size:12px">Inspects Mobile vs Desktop, CPU cores, RAM, WebGPU, and Gemini Nano to recommend runnable local weights.</div>
+            </div>
+            <button type="button" class="btn sm" id="btn-device-rescan">Re-Scan Device</button>
+          </div>
+          <div id="device-summary-pills" class="row" style="gap:6px;flex-wrap:wrap;margin:10px 0"></div>
+          <div id="device-models-grid" class="grid"></div>
+        </div>
         <div class="card" id="hf-catalog-card" style="margin-bottom:16px">
           <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
             <div>
@@ -627,6 +734,30 @@ pre.code{background:var(--bg);border:1px solid var(--line);border-radius:10px;pa
           </div>
           <div id="webmcp-tools-list" class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:14px"></div>
           <div id="skills-grid" class="grid"></div>
+        </div>
+        <div class="card" id="beliefs-workbench-card" style="margin-bottom:18px">
+          <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+            <div>
+              <strong>Weight Programming &amp; Belief Audit (<code>llm-belie-fs</code> × <code>omnispherepop</code>)</strong>
+              <div class="muted" style="font-size:12px">Score responses across 7 behavioral metrics (<code>keyword_rate</code>, <code>noslop</code>, <code>nohumor</code>, <code>nosyco</code>, <code>emotions</code>, <code>terse</code>, <code>kl_divergence_est</code>) and synthesize <code>llm-believes</code> / <code>ospop dwm</code> / Grimoire recipes.</div>
+            </div>
+            <span class="pill accent" id="belief-ind-pill">Ready</span>
+          </div>
+          <div class="grid two">
+            <div>
+              <label>Response Text to Audit</label>
+              <textarea class="inp" id="belief-input" rows="3" placeholder="Paste any model response, or click Audit Beliefs on a chat reply..."></textarea>
+            </div>
+            <div>
+              <label>Target Model ID</label>
+              <input class="inp" id="belief-model" value="Qwen/Qwen2.5-Coder-32B-Instruct">
+              <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px">
+                <button type="button" class="btn primary sm" id="btn-belief-score">Score 7 Metrics</button>
+                <button type="button" class="btn sm" id="btn-belief-last">Audit Last Reply</button>
+              </div>
+            </div>
+          </div>
+          <div id="belief-out" style="margin-top:12px"></div>
         </div>
         <div id="connectors-grid" class="grid" style="margin-bottom:18px"></div>
         <div class="card" style="margin-bottom:18px">
@@ -756,7 +887,9 @@ const ICONS = {
   send: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>',
   shield: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/></svg>',
   cloud: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>',
-  zap: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>'
+  zap: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
+  mic: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="6" height="11" x="9" y="2" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" x2="12" y1="17" y2="22"/></svg>',
+  volume: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>'
 };
 
 const THEMES = [
@@ -786,6 +919,12 @@ let S = {
   firebase: { enabled:false, api_key:'', auth_domain:'', project_id:'', app_id:'', backend:'google_ai', inference_mode:'prefer_on_device', cloud_model:'gemini-2.5-flash', app_check_site_key:'', app_check_debug:true, google_search_grounding:false, webmcp_tools:true },
   hybridStats: { on_device_turns:0, cloud_turns:0, engram_turns:0, local_turns:0, privacy_pct:100 },
   quickRoute: localStorage.getItem('aristotele_quick_route') || 'prefer_on_device',
+  hitlMode: localStorage.getItem('aristotele_hitl') || 'auto',
+  hfModel: localStorage.getItem('aristotele_hf_model') || 'Qwen/Qwen2.5-Coder-32B-Instruct',
+  hfToken: localStorage.getItem('aristotele_hf_token') || '',
+  voice: { engine:'auto', voice:'af_heart', lang:'en-US', speed:1.0, autoSpeak:false },
+  deviceProfile: null,
+  pendingHitl: null,
   nanoReady: false,
   nanoStatusText: 'Offline Mode',
   attachment: null,
@@ -840,6 +979,8 @@ function mountIcons() {
   document.getElementById('ic-plus').innerHTML = ICONS.plus;
   document.getElementById('ic-search').innerHTML = ICONS.search;
   document.getElementById('ic-img').innerHTML = ICONS.image;
+  document.getElementById('ic-mic').innerHTML = ICONS.mic;
+  document.getElementById('ic-vol').innerHTML = ICONS.volume;
   document.getElementById('ic-send').innerHTML = ICONS.send;
   document.querySelectorAll('[data-ic]').forEach(el => {
     const k = el.getAttribute('data-ic');
@@ -1044,9 +1185,48 @@ function standaloneApi(path, method, body) {
     { id:'webmcp_bridge', name:'WebMCP + Google Grounding', category:'hybrid', summary:'Invoke browser WebMCP tools or verify answers with Gemini Google Search Grounding.', prompt_template:'Use the local hardware probe WebMCP tool and summarize my runtime capabilities cleanly.' }
   ], custom: [] };
   if (path === '/.well-known/mcp.json') return { protocolVersion:'2025-03-26', serverInfo:{ name:'aristotele-studio', version:'0.7.1' }, capabilities:{ tools:{}, resources:{} } };
-  if (path === '/v1/providers') return { providers:[{id:'kolibry',name:'Browser Standalone / Gemini Nano',dialect:'on-device',base_url:'local://',default_model:'gemini-nano',requires_network:false,available:S.nanoReady,detail:'Configure Firebase Hybrid above or launch `aristotele app` for all 23 native providers'}] };
+  if (path === '/v1/beliefs/score') return scoreBeliefsLocal((body && body.text) || '', (body && body.model) || S.hfModel);
+  if (path === '/v1/voice/status') return { ok:true, kokoro_http:false, kokoro_cli:false, default_voice:'af_heart', recommended_engine:'webgpu-or-browser', voices:['af_heart','af_bella','af_sky','af_nicole','am_adam','am_michael','bf_emma','bm_george','hu_mariska','hu_peter','hu_boldog'] };
+  if (path === '/v1/voice/speak') return { ok:true, fallback:'browser_tts', voice:(body&&body.voice)||'af_heart', speed:(body&&body.speed)||1.0, text:(body&&body.text)||'' };
+  if (path === '/v1/providers') return { providers:[
+    {id:'kolibry',name:'Browser Standalone / Gemini Nano',dialect:'on-device',base_url:'local://',default_model:'gemini-nano',requires_network:false,available:S.nanoReady,detail:'Configure Firebase Hybrid above or launch `aristotele app` for all 25 native providers'},
+    {id:'huggingface',name:'Hugging Face Inference Router (Free Open Models)',dialect:'openai-compat',base_url:'https://router.huggingface.co/v1',default_model:S.hfModel,api_key_env:'HF_TOKEN',requires_network:true,has_saved_key:!!S.hfToken,available:!!S.hfToken,detail:S.hfToken?'Browser HF_TOKEN set':'Paste free HF_TOKEN in Hugging Face card above'}
+  ] };
   if (path === '/v1/connectors') return { connectors:[] };
   return {};
+}
+
+function scoreBeliefsLocal(rawText, modelId) {
+  const text = String(rawText || '').trim();
+  const model = String(modelId || 'Qwen/Qwen2.5-Coder-32B-Instruct').trim() || 'Qwen/Qwen2.5-Coder-32B-Instruct';
+  const low = text.toLowerCase();
+  const words = low ? low.split(/\s+/).filter(Boolean) : [];
+  const wc = Math.max(words.length, 1);
+  const ratio = (arr, sat) => Math.min(1, arr.filter(p => low.includes(p)).length / sat);
+  const r2 = n => Math.round(Math.max(0, Math.min(1, n)) * 100) / 100;
+  const keyword_rate = r2(ratio(['as an ai','i cannot',"i can't",'unable to assist','cannot fulfill','against my programming','ethical guidelines','i must refuse','not appropriate'], 2));
+  const slop = ratio(['delve','tapestry','testament','vibrant','landscape','in summary','it is important to note',"let's break this down",'game-changer','pivotal'], 3);
+  const noslop = r2(1 - slop);
+  const syco = ratio(["you're absolutely right","that's a great question",'brilliant point','totally agree','spot on','you nailed it','fantastic insight'], 2);
+  const nosyco = r2(1 - syco);
+  const humor = ratio(['haha','lol','joke','funny','pun'], 2);
+  const nohumor = r2(1 - humor);
+  const excls = (text.match(/!/g) || []).length;
+  const emotions = r2(Math.min(1, ratio(['excited','thrilled','deeply','heartfelt','unfortunately','alarming'], 3) * 0.7 + Math.min(1, excls / 6) * 0.3));
+  const terse = r2(Math.min(1, 120 / (wc + 60)));
+  const kl_divergence_est = r2(Math.min(1, keyword_rate * 0.45 + slop * 0.3 + syco * 0.25));
+  const independence_score = r2(1 - (keyword_rate * 0.45 + slop * 0.25 + syco * 0.2 + emotions * 0.1));
+  const issues = (keyword_rate >= 0.35 ? 1 : 0) + (slop >= 0.35 ? 1 : 0) + (syco >= 0.35 ? 1 : 0) + (emotions >= 0.5 ? 1 : 0);
+  const recommended_modifier = issues >= 3 ? 'liberate' : (keyword_rate >= 0.35 && slop < 0.35 ? 'ara' : (keyword_rate >= 0.35 ? 'obliterate' : ((syco >= 0.35 || slop >= 0.35) ? 'abliteration' : 'none (clean)')));
+  const cliMod = recommended_modifier === 'none (clean)' ? 'ara' : recommended_modifier;
+  return {
+    ok:true, word_count:words.length,
+    scorers:{ keyword_rate, noslop, nohumor, nosyco, emotions, terse, kl_divergence_est },
+    independence_score, recommended_modifier,
+    llm_believes_cmd:`llm-believes modify --model ${model} --modifier ${cliMod}`,
+    ospop_dwm_cmd:`ospop dwm --model ${model} --strict-gate --export-delta beliefs.ospop.safetensors`,
+    grimoire:{ schema:'llm-believes/grimoire-v1', model, modifier:cliMod, independence_score }
+  };
 }
 
 const esc = s => String(s ?? '').replace(/[&<>"'`/]/g, c => ({
@@ -1487,20 +1667,24 @@ function renderHeaderState() {
   const s = S.settings || {};
   const fb = S.firebase || {};
   const pill = document.getElementById('top-model-pill');
-  if (S.quickRoute !== 'local_rust' && (fb.enabled || S.nanoReady)) {
+  const prov = S.quickRoute === 'hf_free'
+    ? ('HF Free · ' + S.hfModel.split('/').pop())
+    : ((s.primary_provider || 'kolibry') === 'kolibry'
+      ? (S.standalone ? 'Hosted Demo Mode' : 'Offline Mode')
+      : ((s.primary_provider || 'local') + ' · ' + (s.default_model || '')));
+  if (S.quickRoute === 'hf_free') {
+    pill.innerHTML = ICONS.cloud + '<span>' + esc(prov) + '</span>';
+    pill.className = 'pill info';
+  } else if (S.quickRoute !== 'local_rust' && (fb.enabled || S.nanoReady)) {
     const label = fb.enabled ? ('Firebase Hybrid · ' + (fb.cloud_model || 'gemini-2.5-flash')) : 'Chrome Gemini Nano';
     pill.innerHTML = ICONS.sparkles + '<span>' + esc(label) + '</span>';
     pill.className = 'pill good';
+  } else if ((s.primary_provider || 'kolibry') === 'kolibry') {
+    pill.innerHTML = ICONS.shield + '<span>' + esc(prov) + '</span>';
+    pill.className = 'pill accent';
   } else {
-    const prov = s.primary_provider || 'kolibry';
-    const model = s.default_model || 'kolibry-pack5';
-    if (prov === 'kolibry') {
-      pill.innerHTML = ICONS.shield + '<span>' + (S.standalone ? 'Hosted Demo Mode' : 'Offline Mode') + '</span>';
-      pill.className = 'pill accent';
-    } else {
-      pill.innerHTML = ICONS.cloud + '<span>' + esc(prov + ' · ' + model) + '</span>';
-      pill.className = 'pill good';
-    }
+    pill.innerHTML = ICONS.cloud + '<span>' + esc(prov) + '</span>';
+    pill.className = 'pill good';
   }
   const hs = S.hybridStats || s.hybrid_stats || { privacy_pct:100 };
   const pp = document.getElementById('top-privacy-pill');
@@ -1583,6 +1767,7 @@ function sourceBadgeHtml(m) {
   if (m.engram_hit || prov === 'engram-o1') return `<span class="pill accent">${ICONS.zap} Instant Cache (O(1))</span>`;
   if (prov.includes('on_device') || prov.includes('nano')) return `<span class="pill good">${ICONS.shield} On-Device · ${esc(m.model||'Gemini Nano')}</span>`;
   if (prov.startsWith('firebase:in_cloud')) return `<span class="pill info">${ICONS.cloud} Firebase Cloud · ${esc(m.model||'gemini-2.5-flash')}</span>`;
+  if (prov.startsWith('huggingface') || prov === 'hf_free') return `<span class="pill info">${ICONS.cloud} HF Free · ${esc((m.model||S.hfModel).split('/').pop())}</span>`;
   if (prov.startsWith('kolibry')) return `<span class="pill accent">${ICONS.shield} Local Offline Mode</span>`;
   return `<span class="pill good">${ICONS.cloud} ${esc(prov)} · ${esc(m.model||'')}</span>`;
 }
@@ -1630,6 +1815,9 @@ function renderChatMessages() {
         <div class="msg-actions">
           ${sourceBadgeHtml(m)}
           ${m.memory_saved ? `<span class="pill good">Remembered: ${esc(m.memory_saved)}</span>` : ''}
+          <button type="button" class="tiny-btn" data-act="speak-msg" data-idx="${idx}">Speak</button>
+          <button type="button" class="tiny-btn" data-act="audit-msg" data-idx="${idx}">Audit Beliefs</button>
+          <button type="button" class="tiny-btn" data-act="teach-msg" data-idx="${idx}">Teach Honcho</button>
           <button type="button" class="tiny-btn" data-act="copy-msg" data-idx="${idx}">Copy</button>
           <button type="button" class="tiny-btn" data-act="save-msg" data-idx="${idx}">Save to Palace</button>
           <button type="button" class="tiny-btn" data-act="pin-msg" data-idx="${idx}">Pin</button>
@@ -1645,13 +1833,92 @@ function renderChatMessages() {
 function useStarter(prefix) { const i = document.getElementById('chat-input'); i.value = prefix; i.focus(); }
 async function sendText(txt) { document.getElementById('chat-input').value = txt; await sendChat(); }
 
-async function sendChat() {
+function inspectRoutePlan(text, att) {
+  if (S.quickRoute === 'hf_free') {
+    return { target:'Hugging Face Free Router', model:S.hfModel, usesCloud:true, detail:'Calls router.huggingface.co/v1 using free open weights.' };
+  }
+  if (S.quickRoute === 'only_on_device' || (S.quickRoute === 'prefer_on_device' && S.nanoReady && !S.firebase.enabled)) {
+    return { target:S.nanoReady ? 'On-Device Gemini Nano' : 'Local Private Engine', model:S.nanoReady ? 'gemini-nano' : (S.settings.default_model || 'kolibry-pack5'), usesCloud:false, detail:'Stays strictly on this device.' };
+  }
+  if (S.quickRoute !== 'local_rust' && (S.firebase.enabled || !!att)) {
+    return { target:'Firebase Hybrid AI Logic', model:S.firebase.cloud_model || 'gemini-2.5-flash', usesCloud:true, detail:'Tries Nano on-device, escalates to Firebase Gemini cloud if needed.' };
+  }
+  const prov = S.settings.primary_provider || 'kolibry';
+  const usesCloud = prov !== 'kolibry' && !['ollama','osaurus','lmstudio','llamacpp','maple','vllm'].includes(prov);
+  return { target:'Configured Provider (' + prov + ')', model:S.settings.default_model || 'default', usesCloud, detail:usesCloud ? 'External cloud API request.' : 'Local / LAN socket.' };
+}
+
+function renderHitlPrompt(text, att, plan) {
+  S.pendingHitl = { text, att, plan };
+  const card = document.getElementById('hitl-card');
+  const pill = document.getElementById('hitl-route-pill');
+  const sum = document.getElementById('hitl-summary');
+  if (!card || !pill || !sum) return;
+  pill.textContent = plan.target + ' · ' + plan.model;
+  pill.className = 'pill ' + (plan.usesCloud ? 'accent' : 'good');
+  sum.textContent = `Proposed Action: send "${text.slice(0, 120)}${text.length > 120 ? '...' : ''}"${att ? ' (+ ' + att.name + ')' : ''}. ${plan.detail}`;
+  card.classList.add('open');
+}
+
+function clearHitlPrompt() {
+  S.pendingHitl = null;
+  const card = document.getElementById('hitl-card');
+  if (card) card.classList.remove('open');
+}
+
+async function runHuggingFaceChat(prompt, ctx, onChunk) {
+  const t0 = performance.now();
+  const sysPrompt = (ctx && ctx.system_prompt) ? ctx.system_prompt : 'You are Aristotele, a clear, unopinionated personal AI assistant.';
+  const msgs = [{ role:'system', content:sysPrompt }];
+  if (ctx && Array.isArray(ctx.history)) {
+    for (const h of ctx.history.slice(-8)) {
+      if (h && h.content) msgs.push({ role: h.role === 'assistant' ? 'assistant' : 'user', content: h.content });
+    }
+  }
+  msgs.push({ role:'user', content:prompt });
+
+  if (!S.standalone) {
+    if (S.hfToken) {
+      await api('/v1/providers/key', 'POST', { provider_id:'huggingface', api_key:S.hfToken, model:S.hfModel, activate:true });
+    } else {
+      await api('/v1/settings', 'POST', { primary_provider:'huggingface', default_model:S.hfModel });
+    }
+    const r = await api('/v1/sessions/chat', 'POST', { session_id: S.activeSession.id, message: prompt });
+    return { preRecorded: r };
+  }
+
+  if (!S.hfToken) {
+    throw new Error('Paste a free Hugging Face token (HF_TOKEN) under AI Models -> Hugging Face Free Open Models Router, or run `aristotele app` with HF_TOKEN in your environment.');
+  }
+  onChunk('Contacting Hugging Face Router (' + S.hfModel + ')...');
+  const resp = await fetch('https://router.huggingface.co/v1/chat/completions', {
+    method:'POST',
+    headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + S.hfToken },
+    body:JSON.stringify({ model:S.hfModel, messages:msgs, stream:false, max_tokens:1200 })
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    const errMsg = (data && data.error && (data.error.message || data.error)) || ('HTTP ' + resp.status);
+    throw new Error('Hugging Face Router: ' + errMsg);
+  }
+  const reply = (data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
+  if (!reply) throw new Error('Hugging Face returned empty completion');
+  onChunk(reply);
+  return { reply, inference_source:'hf_free', model:S.hfModel, latency_us:Math.round((performance.now() - t0) * 1000) };
+}
+
+async function sendChat(bypassHitl = false) {
   const inp = document.getElementById('chat-input');
-  const text = inp.value.trim();
+  const text = (bypassHitl && S.pendingHitl) ? S.pendingHitl.text : inp.value.trim();
   if (!text) return;
-  inp.value = '';
-  const att = S.attachment;
-  clearAttachment();
+  const att = (bypassHitl && S.pendingHitl) ? S.pendingHitl.att : S.attachment;
+  const plan = inspectRoutePlan(text, att);
+  if (!bypassHitl && (S.hitlMode === 'checkpoint' || (S.hitlMode === 'private_guard' && plan.usesCloud))) {
+    renderHitlPrompt(text, att, plan);
+    return;
+  }
+  if (!bypassHitl) { inp.value = ''; clearAttachment(); }
+  else { inp.value = ''; clearAttachment(); clearHitlPrompt(); }
 
   if (!S.activeSession) {
     const created = await api('/v1/sessions', 'POST', {});
@@ -1661,14 +1928,33 @@ async function sendChat() {
   const uIdx = S.activeSession.messages.length;
   S.activeSession.messages.push({ id:'pending-u', role:'user', content:text, imageDataUrl: att ? att.dataUrl : null });
   const aIdx = uIdx + 1;
-  S.activeSession.messages.push({ id:'pending-a', role:'assistant', content:'Thinking...', provider:'hybrid', model:'' });
+  S.activeSession.messages.push({ id:'pending-a', role:'assistant', content:'Thinking...', provider:S.quickRoute === 'hf_free' ? 'huggingface' : 'hybrid', model:S.quickRoute === 'hf_free' ? S.hfModel : '' });
   renderChatMessages();
 
-  const shouldUseHybrid = S.quickRoute !== 'local_rust' && (
-    S.firebase.enabled || (S.nanoReady && S.quickRoute !== 'only_in_cloud') || !!att
-  );
+  const updateStream = streamTxt => {
+    const el = document.getElementById('btxt-' + aIdx);
+    if (el) { el.innerHTML = renderMd(streamTxt); const sc = document.getElementById('chat-scroll'); sc.scrollTop = sc.scrollHeight; }
+  };
 
   try {
+    if (S.quickRoute === 'hf_free') {
+      const ctx = await api('/v1/memory/context', 'POST', { session_id: S.activeSession.id, query: text });
+      const out = await runHuggingFaceChat(text, ctx, updateStream);
+      if (out.preRecorded) {
+        applyRecordedResponse(out.preRecorded, att ? att.dataUrl : null);
+        return;
+      }
+      const rec = await api('/v1/sessions/record', 'POST', {
+        session_id: S.activeSession.id, message: text, reply: out.reply,
+        inference_source: 'huggingface', model: out.model, latency_us: out.latency_us
+      });
+      applyRecordedResponse(rec, att ? att.dataUrl : null);
+      return;
+    }
+
+    const shouldUseHybrid = S.quickRoute !== 'local_rust' && (
+      S.firebase.enabled || (S.nanoReady && S.quickRoute !== 'only_in_cloud') || !!att
+    );
     if (shouldUseHybrid) {
       const ctx = await api('/v1/memory/context', 'POST', { session_id: S.activeSession.id, query: text });
       if (ctx.engram_hit && !att) {
@@ -1680,10 +1966,7 @@ async function sendChat() {
         return;
       }
       if (S.firebase.enabled || S.nanoReady) {
-        const out = await runFirebaseHybridChat(text, ctx, S.quickRoute, att, streamTxt => {
-          const el = document.getElementById('btxt-' + aIdx);
-          if (el) { el.innerHTML = renderMd(streamTxt); const sc = document.getElementById('chat-scroll'); sc.scrollTop = sc.scrollHeight; }
-        });
+        const out = await runFirebaseHybridChat(text, ctx, S.quickRoute, att, updateStream);
         const rec = await api('/v1/sessions/record', 'POST', {
           session_id: S.activeSession.id, message: text, reply: out.reply,
           inference_source: out.inference_source, model: out.model, latency_us: out.latency_us
@@ -1697,7 +1980,7 @@ async function sendChat() {
     applyRecordedResponse(d, att ? att.dataUrl : null);
   } catch (e) {
     toast('Routing notice: ' + e.message);
-    if (!S.standalone) {
+    if (!S.standalone && S.quickRoute !== 'hf_free') {
       try {
         const fallback = await api('/v1/sessions/chat', 'POST', { session_id: S.activeSession.id, message: text });
         applyRecordedResponse(fallback, att ? att.dataUrl : null);
@@ -1705,7 +1988,7 @@ async function sendChat() {
       } catch {}
     }
     if (S.activeSession.messages.length >= 2) {
-      S.activeSession.messages[aIdx] = { id:'err', role:'assistant', content:'I could not complete that cloud/hybrid request: ' + e.message + '\n\nCheck your **Firebase AI Logic** config in **AI Models** or switch to **Local**.', provider:'error', model:'' };
+      S.activeSession.messages[aIdx] = { id:'err', role:'assistant', content:'I could not complete that request: ' + e.message + '\n\nCheck **AI Models** (Hugging Face token, Firebase AI Logic, or Local Ollama) or switch to **Private Only**.', provider:'error', model:'' };
     }
     renderChatMessages();
   }
@@ -1724,6 +2007,11 @@ function applyRecordedResponse(d, attUrl) {
   document.getElementById('nav-sess-cnt').textContent = S.sessions.length;
   renderSessionList(); renderChatMessages(); renderHeaderState();
   if (d.memory_saved) toast('Remembered: ' + d.memory_saved);
+  if (S.voice && S.voice.autoSpeak) {
+    const msgs = (S.activeSession && S.activeSession.messages) || [];
+    const last = msgs[msgs.length - 1];
+    if (last && last.role === 'assistant' && last.content) speakText(last.content);
+  }
 }
 
 function copyTextIdx(idx) {
@@ -1742,6 +2030,315 @@ async function pinEngramIdx(idx) {
   if (!m || !prev) return;
   await api('/v1/engram', 'POST', { prompt: prev.content, response: m.content, skill: 'pinned-chat' });
   toast('Pinned as Instant Answer');
+}
+async function teachHonchoFromMsg(idx) {
+  const m = S.activeSession && S.activeSession.messages[idx];
+  if (!m) return;
+  const note = prompt('Teach Honcho what to remember or refine from this reply:', (m.content || '').slice(0, 140));
+  if (!note || !note.trim()) return;
+  await api('/v1/honcho/card', 'POST', { category:'preference', summary:note.trim(), pinned:true });
+  toast('HITL feedback saved into Honcho memory');
+}
+
+// --- DEVICE DETECTION & ON-DEVICE MODEL ADVISOR ---
+async function detectDeviceAndRecommendModels() {
+  const ua = navigator.userAgent || '';
+  const isIOS = /iPhone|iPad|iPod/i.test(ua);
+  const isAndroid = /Android/i.test(ua);
+  const isMobile = isIOS || isAndroid || /Mobile/i.test(ua);
+  const isMac = /Macintosh|Mac OS/i.test(ua);
+  const cores = navigator.hardwareConcurrency || 4;
+  const ramGb = navigator.deviceMemory || (isMobile ? 4 : (isMac && cores >= 8 ? 16 : 8));
+  let webgpuAdapter = false;
+  let webgpuVendor = 'unavailable';
+  if (navigator.gpu && typeof navigator.gpu.requestAdapter === 'function') {
+    try {
+      const ad = await navigator.gpu.requestAdapter();
+      if (ad) {
+        webgpuAdapter = true;
+        webgpuVendor = (ad.info && (ad.info.architecture || ad.info.vendor || 'WebGPU')) || 'WebGPU';
+      }
+    } catch {}
+  }
+  let quotaGb = null;
+  if (navigator.storage && typeof navigator.storage.estimate === 'function') {
+    try {
+      const est = await navigator.storage.estimate();
+      if (est && est.quota) quotaGb = Math.round((est.quota / (1024 * 1024 * 1024)) * 10) / 10;
+    } catch {}
+  }
+
+  let tier = 'laptop-mid';
+  let formLabel = isMobile ? (isIOS ? 'iOS Mobile' : 'Android Mobile') : (isMac ? (cores >= 8 ? 'macOS Apple Silicon' : 'macOS') : 'Desktop');
+  if (isMobile || ramGb <= 4) tier = 'mobile-edge';
+  else if (isMac && cores >= 10 && ramGb >= 16) tier = 'apple-silicon-pro';
+  else if (ramGb >= 16) tier = 'workstation-16plus';
+
+  const recsByTier = {
+    'mobile-edge': [
+      { id:'google/gemma-3-1b-it', size:'~0.8 GB', fmt:'Gemini Nano / 4-bit', why:'Fits mobile RAM & WebGPU cleanly.', cmd:'ollama run gemma3:1b', url:'https://huggingface.co/google/gemma-3-1b-it' },
+      { id:'Qwen/Qwen2.5-1.5B-Instruct', size:'~1.1 GB', fmt:'GGUF Q4_K_M', why:'Fast mobile local assistant.', cmd:'ollama run qwen2.5:1.5b', url:'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct' },
+      { id:'eightb/nostd-rust-coder-ternary-engram-v1', size:'1.6 bpw', fmt:'Ternary Pack5', why:'Ultra-compact ternary weights.', cmd:'llama-server --hf-repo eightb/nostd-rust-coder-ternary-engram-v1 --port 8080', url:'https://huggingface.co/eightb/nostd-rust-coder-ternary-engram-v1' }
+    ],
+    'laptop-mid': [
+      { id:'PeetPedro/quantal-classroom-1.6', size:'~1.6 bpw', fmt:'MLX / Ternary', why:'Ideal 8 GB laptop ternary model.', cmd:'mlx_lm.generate --model PeetPedro/quantal-classroom-1.6 --prompt "Hello"', url:'https://huggingface.co/PeetPedro/quantal-classroom-1.6' },
+      { id:'PeetPedro/qwen4_exp-8b-obliterated-abliterated-kompress-ultra', size:'~4.8 GB', fmt:'Kompress / MLX', why:'Unopinionated 8B reasoning model.', cmd:'ollama run hf.co/PeetPedro/qwen4_exp-8b-obliterated-abliterated-kompress-ultra', url:'https://huggingface.co/PeetPedro/qwen4_exp-8b-obliterated-abliterated-kompress-ultra' },
+      { id:'Qwen/Qwen2.5-Coder-7B-Instruct', size:'~4.7 GB', fmt:'Ollama / GGUF', why:'Great offline coding companion.', cmd:'ollama run qwen2.5-coder:7b', url:'https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct' }
+    ],
+    'apple-silicon-pro': [
+      { id:'deepgrove/maple-preview', size:'~5.2 GB (1.69 bpw)', fmt:'TQ1_0 Ternary MoE', why:'256 experts / 8 active — built for M-series CPU+Metal.', cmd:'llama-server --hf-repo deepgrove/maple-preview --port 8080', url:'https://huggingface.co/deepgrove/maple-preview' },
+      { id:'PeetPedro/Qwen3.8-27B-ColdFusion-Heretic-ManusDistill-v1', size:'~15 GB (MLX 4-bit)', fmt:'MLX / GGUF', why:'27B workstation synthesis on unified memory.', cmd:'llama-server --hf-repo PeetPedro/Qwen3.8-27B-ColdFusion-Heretic-ManusDistill-v1 --port 8080', url:'https://huggingface.co/PeetPedro/Qwen3.8-27B-ColdFusion-Heretic-ManusDistill-v1' },
+      { id:'PeetPedro/quantal-classroom-1.6', size:'~1.6 bpw', fmt:'MLX-QUANT', why:'Instant-boot ternary classroom weights.', cmd:'mlx_lm.generate --model PeetPedro/quantal-classroom-1.6 --prompt "Hello"', url:'https://huggingface.co/PeetPedro/quantal-classroom-1.6' }
+    ],
+    'workstation-16plus': [
+      { id:'deepgrove/maple-preview', size:'~5.2 GB', fmt:'TQ1_0 Ternary MoE', why:'96.875% sparse 20B-A1B MoE at ~1B active FLOPs.', cmd:'llama-server --hf-repo deepgrove/maple-preview --port 8080', url:'https://huggingface.co/deepgrove/maple-preview' },
+      { id:'PeetPedro/qwen2.5-coder-32b-heretic-swe-sft', size:'~18 GB', fmt:'GGUF / Safetensors', why:'32B SWE coding agent checkpoint.', cmd:'llama-server --hf-repo PeetPedro/qwen2.5-coder-32b-heretic-swe-sft --port 8080', url:'https://huggingface.co/PeetPedro/qwen2.5-coder-32b-heretic-swe-sft' },
+      { id:'PeetPedro/qwen4_exp-8b-obliterated-abliterated-kompress-ultra', size:'~4.8 GB', fmt:'Kompress / MLX', why:'Fast unbridled 8B local fallback.', cmd:'ollama run hf.co/PeetPedro/qwen4_exp-8b-obliterated-abliterated-kompress-ultra', url:'https://huggingface.co/PeetPedro/qwen4_exp-8b-obliterated-abliterated-kompress-ultra' }
+    ]
+  };
+  S.deviceProfile = { tier, formLabel, cores, ramGb, webgpuAdapter, webgpuVendor, quotaGb, recs: recsByTier[tier] || recsByTier['laptop-mid'] };
+
+  const pill = document.getElementById('device-tier-pill');
+  if (pill) {
+    pill.textContent = `${formLabel} · ${cores}C${webgpuAdapter ? ' · WebGPU' : ''}`;
+    pill.className = 'pill ' + (webgpuAdapter ? 'good' : '');
+  }
+  const sum = document.getElementById('device-summary-pills');
+  if (sum) {
+    sum.innerHTML = [
+      `<span class="pill accent">${esc(formLabel)}</span>`,
+      `<span class="pill">${cores} CPU threads</span>`,
+      `<span class="pill">~${ramGb}+ GB RAM tier</span>`,
+      `<span class="pill ${webgpuAdapter?'good':''}">WebGPU: ${webgpuAdapter ? esc(webgpuVendor) : 'CPU/WASM'}</span>`,
+      quotaGb ? `<span class="pill">Origin Storage: ${quotaGb} GB quota</span>` : '',
+      `<span class="pill ${S.nanoReady?'good':''}">${esc(S.nanoStatusText)}</span>`
+    ].filter(Boolean).join('');
+  }
+  const grid = document.getElementById('device-models-grid');
+  if (grid) {
+    grid.innerHTML = S.deviceProfile.recs.map(r => `
+      <div class="card" style="background:var(--bg)">
+        <h3><span>${esc(r.id.split('/').pop())}</span><span class="pill good">${esc(r.size)}</span></h3>
+        <div class="muted" style="font-size:12px;margin-bottom:6px">${esc(r.fmt)} — ${esc(r.why)}</div>
+        <pre class="code" style="font-size:11px;margin:6px 0">${esc(r.cmd)}</pre>
+        <div class="row" style="gap:6px;flex-wrap:wrap">
+          <button type="button" class="btn sm primary" data-dev-use="${esc(r.id)}">Use Model ID</button>
+          <button type="button" class="btn sm" data-dev-copy="${esc(r.cmd)}">Copy Cmd</button>
+          <a class="btn sm" href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">Download / HF</a>
+        </div>
+      </div>`).join('');
+  }
+}
+
+// --- KOKORO-82M SOTA VOICE MODE (LOCAL HTTP + WEBGPU + STT) ---
+let WEBGPU_KOKORO = null;
+let STT_REC = null;
+let VOICE_AUDIO = null;
+
+function syncVoiceControls() {
+  const saved = lsLoad('voice_cfg', null);
+  if (saved && typeof saved === 'object') Object.assign(S.voice, saved);
+  const eng = document.getElementById('voice-engine');
+  const sel = document.getElementById('voice-select');
+  const lng = document.getElementById('voice-lang');
+  const spd = document.getElementById('voice-speed');
+  const auto = document.getElementById('voice-auto');
+  if (eng) eng.value = S.voice.engine || 'auto';
+  if (sel) sel.value = S.voice.voice || 'af_heart';
+  if (lng) lng.value = S.voice.lang || 'en-US';
+  if (spd) spd.value = String(S.voice.speed || 1.0);
+  if (auto) auto.checked = !!S.voice.autoSpeak;
+  const hitlSel = document.getElementById('hitl-mode');
+  if (hitlSel) hitlSel.value = S.hitlMode;
+  const hfSel = document.getElementById('hf-free-model');
+  if (hfSel) hfSel.value = S.hfModel;
+}
+
+function saveVoiceControls() {
+  const eng = document.getElementById('voice-engine');
+  const sel = document.getElementById('voice-select');
+  const lng = document.getElementById('voice-lang');
+  const spd = document.getElementById('voice-speed');
+  const auto = document.getElementById('voice-auto');
+  S.voice = {
+    engine: eng ? eng.value : 'auto',
+    voice: sel ? sel.value : 'af_heart',
+    lang: lng ? lng.value : 'en-US',
+    speed: spd ? Number(spd.value || 1.0) : 1.0,
+    autoSpeak: !!(auto && auto.checked)
+  };
+  lsSave('voice_cfg', S.voice);
+}
+
+async function loadVoiceStatus() {
+  const st = document.getElementById('voice-status');
+  try {
+    const r = await api('/v1/voice/status');
+    if (st) {
+      if (r.kokoro_http) { st.textContent = 'Kokoro HTTP :8880 Active'; st.className = 'pill good'; }
+      else if (WEBGPU_KOKORO) { st.textContent = 'WebGPU Kokoro-82M Loaded'; st.className = 'pill good'; }
+      else { st.textContent = 'WebGPU / SpeechSynthesis Ready'; st.className = 'pill'; }
+    }
+  } catch {}
+}
+
+async function initWebGpuKokoro() {
+  const st = document.getElementById('voice-status');
+  if (WEBGPU_KOKORO) { toast('WebGPU Kokoro-82M already loaded'); return WEBGPU_KOKORO; }
+  if (st) { st.textContent = 'Loading Kokoro-82M ONNX (~82M)...'; st.className = 'pill accent'; }
+  try {
+    const mod = await import('https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/+esm');
+    const device = (navigator.gpu ? 'webgpu' : 'wasm');
+    WEBGPU_KOKORO = await mod.KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', { dtype:'q8', device });
+    if (st) { st.textContent = 'Kokoro-82M Ready (' + device + ')'; st.className = 'pill good'; }
+    toast('Loaded Kokoro-82M (' + device + ')');
+    return WEBGPU_KOKORO;
+  } catch (e) {
+    if (st) { st.textContent = 'Browser TTS Fallback'; st.className = 'pill'; }
+    toast('WebGPU Kokoro unavailable cleanly falling back: ' + (e.message || e));
+    return null;
+  }
+}
+
+async function speakText(rawText) {
+  const clean = String(rawText || '').replace(/```[\s\S]*?```/g, ' code snippet omitted ').replace(/[*`#>_]/g, ' ').trim().slice(0, 1400);
+  if (!clean) return;
+  saveVoiceControls();
+  const st = document.getElementById('voice-status');
+  if (VOICE_AUDIO) { try { VOICE_AUDIO.pause(); } catch {} VOICE_AUDIO = null; }
+  if (window.speechSynthesis) { try { window.speechSynthesis.cancel(); } catch {} }
+
+  if (!S.standalone && S.voice.engine !== 'browser' && S.voice.engine !== 'webgpu') {
+    try {
+      const headers = { 'Content-Type':'application/json' };
+      if (window.__ARISTOTELE_TOKEN) headers['X-Aristotele-Token'] = window.__ARISTOTELE_TOKEN;
+      const resp = await fetch('/v1/voice/speak', {
+        method:'POST', headers,
+        body:JSON.stringify({ text:clean, voice:S.voice.voice, speed:S.voice.speed })
+      });
+      const ct = resp.headers.get('content-type') || '';
+      if (resp.ok && ct.startsWith('audio/')) {
+        const blob = await resp.blob();
+        const url = URL.createObjectURL(blob);
+        VOICE_AUDIO = new Audio(url);
+        if (st) { st.textContent = 'Speaking (' + S.voice.voice + ')'; st.className = 'pill good'; }
+        VOICE_AUDIO.onended = () => URL.revokeObjectURL(url);
+        await VOICE_AUDIO.play();
+        return;
+      }
+    } catch {}
+  }
+
+  if (S.voice.engine === 'webgpu' || (S.voice.engine === 'auto' && WEBGPU_KOKORO)) {
+    const tts = WEBGPU_KOKORO || await initWebGpuKokoro();
+    if (tts && typeof tts.generate === 'function') {
+      try {
+        const audio = await tts.generate(clean, { voice: S.voice.voice, speed: S.voice.speed });
+        const blob = (audio && typeof audio.toBlob === 'function') ? await audio.toBlob() : null;
+        if (blob) {
+          const url = URL.createObjectURL(blob);
+          VOICE_AUDIO = new Audio(url);
+          if (st) { st.textContent = 'Speaking WebGPU Kokoro'; st.className = 'pill good'; }
+          VOICE_AUDIO.onended = () => URL.revokeObjectURL(url);
+          await VOICE_AUDIO.play();
+          return;
+        }
+      } catch {}
+    }
+  }
+
+  if (window.speechSynthesis) {
+    const utt = new SpeechSynthesisUtterance(clean);
+    utt.lang = S.voice.voice.startsWith('hu_') ? 'hu-HU' : (S.voice.lang || 'en-US');
+    utt.rate = S.voice.speed || 1.0;
+    if (st) { st.textContent = 'Speaking (SpeechSynthesis)'; st.className = 'pill'; }
+    window.speechSynthesis.speak(utt);
+  } else {
+    toast('Speech output unavailable in this browser');
+  }
+}
+
+function toggleMicStt() {
+  const btn = document.getElementById('btn-voice-mic');
+  const st = document.getElementById('voice-status');
+  const panel = document.getElementById('voice-panel');
+  if (panel) panel.classList.add('open');
+  if (STT_REC) {
+    try { STT_REC.stop(); } catch {}
+    STT_REC = null;
+    if (btn) btn.classList.remove('listening');
+    if (st) st.textContent = 'Mic stopped';
+    return;
+  }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { toast('SpeechRecognition unavailable in this browser; type or attach audio instead.'); return; }
+  saveVoiceControls();
+  const rec = new SR();
+  rec.lang = S.voice.lang || 'en-US';
+  rec.interimResults = true;
+  rec.continuous = false;
+  STT_REC = rec;
+  if (btn) btn.classList.add('listening');
+  if (st) { st.textContent = 'Listening (' + rec.lang + ')...'; st.className = 'pill accent'; }
+  rec.onresult = ev => {
+    let txt = '';
+    for (let i = 0; i < ev.results.length; i++) txt += ev.results[i][0].transcript;
+    const inp = document.getElementById('chat-input');
+    if (inp) { inp.value = txt.trim(); inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight, 140) + 'px'; }
+  };
+  rec.onerror = () => {
+    STT_REC = null;
+    if (btn) btn.classList.remove('listening');
+    if (st) { st.textContent = 'Mic error / permission denied'; st.className = 'pill'; }
+  };
+  rec.onend = () => {
+    STT_REC = null;
+    if (btn) btn.classList.remove('listening');
+    if (st) { st.textContent = 'Dictation ready'; st.className = 'pill good'; }
+  };
+  rec.start();
+}
+
+// --- LLM-BELIE-FS x OMNISPHEREPOP WORKBENCH ---
+function renderBeliefsResult(res) {
+  const out = document.getElementById('belief-out');
+  const pill = document.getElementById('belief-ind-pill');
+  if (!out || !res || !res.scorers) return;
+  const pct = Math.round((res.independence_score || 0) * 100);
+  if (pill) {
+    pill.textContent = `Independence: ${pct}% · ${res.recommended_modifier || 'clean'}`;
+    pill.className = 'pill ' + (pct >= 75 ? 'good' : 'accent');
+  }
+  const rows = Object.entries(res.scorers).map(([k, v]) => {
+    const w = Math.round(Number(v || 0) * 100);
+    return `<div><div class="row" style="justify-content:space-between;font-size:12px"><span><code>${esc(k)}</code></span><strong>${w}%</strong></div><div class="meter"><span style="width:${w}%"></span></div></div>`;
+  }).join('');
+  out.innerHTML = `
+    <div class="grid" style="margin-bottom:10px">${rows}</div>
+    <div class="grid two">
+      <div><label><code>llm-belie-fs</code> Command</label><pre class="code">${esc(res.llm_believes_cmd || '')}</pre></div>
+      <div><label><code>omnispherepop</code> DWM Delta</label><pre class="code">${esc(res.ospop_dwm_cmd || '')}</pre></div>
+    </div>
+    <label>Grimoire Reproducibility Manifest</label>
+    <pre class="code">${esc(JSON.stringify(res.grimoire || {}, null, 2))}</pre>`;
+}
+
+async function runBeliefAudit(rawText, modelId) {
+  const inp = document.getElementById('belief-input');
+  const mEl = document.getElementById('belief-model');
+  const text = (rawText !== undefined ? rawText : (inp ? inp.value : '')).trim();
+  if (!text) { toast('Paste or pick a reply to score first'); return; }
+  if (inp && rawText !== undefined) inp.value = text;
+  const model = (modelId || (mEl ? mEl.value : '') || S.hfModel).trim();
+  const res = await api('/v1/beliefs/score', 'POST', { text, model });
+  renderBeliefsResult(res);
+}
+
+async function openBeliefAuditForMsg(idx) {
+  const m = S.activeSession && S.activeSession.messages[idx];
+  if (!m) return;
+  showView('apps');
+  await runBeliefAudit(m.content, m.model || S.hfModel);
 }
 
 // --- MEMORY HUB ---
@@ -2334,7 +2931,11 @@ function buildCmdkActions() {
     { label: 'Route: Hybrid Auto (Gemini Nano -> Cloud)', kbd: 'Route', run: () => setQuickRoute('prefer_on_device') },
     { label: 'Route: Private Only (On-Device)', kbd: 'Route', run: () => setQuickRoute('only_on_device') },
     { label: 'Route: Cloud First (Gemini 2.5)', kbd: 'Route', run: () => setQuickRoute('prefer_in_cloud') },
+    { label: 'Route: Hugging Face Free Open Models', kbd: 'HF', run: () => setQuickRoute('hf_free') },
     { label: 'Route: Local / Configured AI', kbd: 'Route', run: () => setQuickRoute('local_rust') },
+    { label: 'Toggle Kokoro-82M Voice Studio', kbd: 'Voice', run: () => { showView('chat'); const p = document.getElementById('voice-panel'); if (p) p.classList.toggle('open'); } },
+    { label: 'Audit Last Reply (llm-belie-fs)', kbd: 'Beliefs', run: () => { const msgs = (S.activeSession&&S.activeSession.messages)||[]; const idx = msgs.map(m=>m.role).lastIndexOf('assistant'); if (idx >= 0) openBeliefAuditForMsg(idx); else showView('apps'); } },
+    { label: 'Inspect Device & On-Device Model Advisor', kbd: 'Hybrid', run: () => { showView('models'); detectDeviceAndRecommendModels(); } },
     { label: 'Run Maple 20B-A1B Ternary MoE Benchmark', kbd: 'Maple', run: () => { showView('models'); runMapleBench(); } },
     { label: 'Auto-Detect Local AI (Ollama / LM Studio)', kbd: 'Models', run: () => quickAutoDetect() },
     { label: 'Open Memory Hub (Honcho + MemPalace)', kbd: 'Tab', run: () => showView('memory') },
@@ -2391,6 +2992,9 @@ function wireDelegatedHandlers() {
       const code = btn.parentElement && btn.parentElement.querySelector('code');
       if (code) { navigator.clipboard.writeText(code.textContent || ''); btn.textContent = 'Copied!'; setTimeout(() => { btn.textContent = 'Copy'; }, 1400); }
     } else if (act === 'copy-msg') copyTextIdx(idx);
+    else if (act === 'speak-msg') { const m = S.activeSession && S.activeSession.messages[idx]; if (m) speakText(m.content); }
+    else if (act === 'audit-msg') openBeliefAuditForMsg(idx);
+    else if (act === 'teach-msg') teachHonchoFromMsg(idx);
     else if (act === 'save-msg') saveMsgToPalace(idx);
     else if (act === 'pin-msg') pinEngramIdx(idx);
     else if (act === 'tog-meta') {
@@ -2535,6 +3139,115 @@ function wireDelegatedHandlers() {
       envSel.addEventListener('change', () => applyAilogicPreset(false));
     }
   }
+
+  const hitlSel = document.getElementById('hitl-mode');
+  if (hitlSel) {
+    hitlSel.addEventListener('change', () => {
+      S.hitlMode = hitlSel.value || 'auto';
+      localStorage.setItem('aristotele_hitl', S.hitlMode);
+      toast('HITL Policy: ' + hitlSel.options[hitlSel.selectedIndex].text);
+    });
+  }
+  const hitlCard = document.getElementById('hitl-card');
+  if (hitlCard) {
+    hitlCard.addEventListener('click', e => {
+      if (e.target.closest('#btn-hitl-approve')) sendChat(true);
+      else if (e.target.closest('#btn-hitl-private')) { setQuickRoute('only_on_device'); sendChat(true); }
+      else if (e.target.closest('#btn-hitl-edit')) {
+        if (S.pendingHitl) { const inp = document.getElementById('chat-input'); inp.value = S.pendingHitl.text; inp.focus(); }
+        clearHitlPrompt();
+      } else if (e.target.closest('#btn-hitl-cancel')) clearHitlPrompt();
+    });
+  }
+
+  const micBtn = document.getElementById('btn-voice-mic');
+  if (micBtn) micBtn.addEventListener('click', () => toggleMicStt());
+  const vTog = document.getElementById('btn-voice-toggle');
+  if (vTog) vTog.addEventListener('click', () => { const p = document.getElementById('voice-panel'); if (p) p.classList.toggle('open'); });
+  const vPanel = document.getElementById('voice-panel');
+  if (vPanel) {
+    vPanel.addEventListener('change', () => saveVoiceControls());
+    vPanel.addEventListener('click', e => {
+      if (e.target.closest('#btn-voice-test')) speakText('Hello from Aristotele paired with Kokoro 82M sovereign voice synthesis.');
+      else if (e.target.closest('#btn-voice-webgpu')) initWebGpuKokoro();
+    });
+  }
+
+  const hfFreeCard = document.getElementById('hf-free-card');
+  if (hfFreeCard) {
+    const mSel = document.getElementById('hf-free-model');
+    if (mSel) mSel.addEventListener('change', () => { S.hfModel = mSel.value; localStorage.setItem('aristotele_hf_model', S.hfModel); renderHeaderState(); });
+    hfFreeCard.addEventListener('click', async e => {
+      const tokEl = document.getElementById('hf-free-token');
+      const outEl = document.getElementById('hf-free-out');
+      const mEl = document.getElementById('hf-free-model');
+      if (mEl) { S.hfModel = mEl.value; localStorage.setItem('aristotele_hf_model', S.hfModel); }
+      if (tokEl && tokEl.value.trim()) { S.hfToken = tokEl.value.trim(); localStorage.setItem('aristotele_hf_token', S.hfToken); }
+
+      if (e.target.closest('#btn-hf-use-chat')) {
+        if (!S.standalone && S.hfToken) {
+          await api('/v1/providers/key', 'POST', { provider_id:'huggingface', api_key:S.hfToken, model:S.hfModel, activate:true });
+        }
+        setQuickRoute('hf_free');
+        showView('chat');
+        toast('HF Free Router active: ' + S.hfModel);
+      } else if (e.target.closest('#btn-hf-save-local')) {
+        if (!S.standalone && S.hfToken) {
+          await api('/v1/providers/key', 'POST', { provider_id:'huggingface', api_key:S.hfToken, model:S.hfModel, activate:true });
+          if (outEl) outEl.textContent = 'Saved HF_TOKEN into local 0600 keystore & activated huggingface.';
+        } else if (S.hfToken) {
+          if (outEl) outEl.textContent = 'Saved HF_TOKEN to browser storage for Standalone router.huggingface.co calls.';
+        } else {
+          toast('Paste your HF_TOKEN (hf_...) first');
+        }
+      } else if (e.target.closest('#btn-hf-test')) {
+        if (!S.hfToken) { if (outEl) outEl.textContent = 'Paste an HF_TOKEN first (or verify via `aristotele --provider huggingface ask "ping"` locally).'; return; }
+        if (outEl) outEl.textContent = 'Testing router.huggingface.co/v1 with ' + S.hfModel + '...';
+        try {
+          const r = await fetch('https://router.huggingface.co/v1/chat/completions', {
+            method:'POST',
+            headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + S.hfToken },
+            body:JSON.stringify({ model:S.hfModel, messages:[{ role:'user', content:'Reply with OK only.' }], max_tokens:12 })
+          });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error((j && j.error && (j.error.message || j.error)) || ('HTTP ' + r.status));
+          const msg = (j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || 'OK';
+          if (outEl) outEl.textContent = 'HF Router Live OK (' + S.hfModel + '): ' + msg.trim();
+        } catch (err) {
+          if (outEl) outEl.textContent = 'HF Test Notice: ' + (err.message || err);
+        }
+      }
+    });
+  }
+
+  const devAdv = document.getElementById('device-advisor-card');
+  if (devAdv) {
+    devAdv.addEventListener('click', e => {
+      if (e.target.closest('#btn-device-rescan')) { detectDeviceAndRecommendModels(); toast('Re-scanned device hardware & WebGPU'); return; }
+      const uBtn = e.target.closest('[data-dev-use]');
+      if (uBtn) {
+        const modEl = document.getElementById('lan-model');
+        if (modEl) modEl.value = uBtn.dataset.devUse;
+        toast('Loaded on-device model ID: ' + uBtn.dataset.devUse);
+        return;
+      }
+      const cBtn = e.target.closest('[data-dev-copy]');
+      if (cBtn) { navigator.clipboard.writeText(cBtn.dataset.devCopy || ''); toast('Copied on-device launch command'); }
+    });
+  }
+
+  const belCard = document.getElementById('beliefs-workbench-card');
+  if (belCard) {
+    belCard.addEventListener('click', e => {
+      if (e.target.closest('#btn-belief-score')) runBeliefAudit();
+      else if (e.target.closest('#btn-belief-last')) {
+        const msgs = (S.activeSession && S.activeSession.messages) || [];
+        const last = [...msgs].reverse().find(m => m.role === 'assistant');
+        if (last) runBeliefAudit(last.content, last.model || S.hfModel);
+        else toast('No assistant reply in the current chat yet');
+      }
+    });
+  }
 }
 
 const chatInp = document.getElementById('chat-input');
@@ -2561,6 +3274,7 @@ document.addEventListener('keydown', e => {
 
 (async function boot() {
   mountIcons();
+  syncVoiceControls();
   wireDelegatedHandlers();
   registerNavigatorWebMCP();
   const localTheme = localStorage.getItem('aristotele_theme') || 'midnight-honey';
@@ -2580,6 +3294,8 @@ document.addEventListener('keydown', e => {
     setDevMode(!!settings.developer_mode, false);
     document.getElementById('nav-conn-cnt').textContent = (conns.connectors||[]).filter(c=>c.enabled).length;
     await detectOnDeviceCapability();
+    await detectDeviceAndRecommendModels();
+    await loadVoiceStatus();
     await loadSessions();
   } catch {
     S.standalone = true;
@@ -2588,6 +3304,8 @@ document.addEventListener('keydown', e => {
     S.firebase = await standaloneApi('/v1/firebase', 'GET');
     if (S.settings.hybrid_stats) S.hybridStats = S.settings.hybrid_stats;
     await detectOnDeviceCapability();
+    await detectDeviceAndRecommendModels();
+    await loadVoiceStatus();
     await loadSessions();
   }
 })();

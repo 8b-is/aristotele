@@ -6,6 +6,7 @@ use adk_rust::memory::MemoryServiceAdapter;
 use adk_rust::model::anthropic::{AnthropicClient, AnthropicConfig};
 use adk_rust::model::ollama::{OllamaConfig, OllamaModel};
 use adk_rust::model::openai::{OpenAIClient, OpenAIConfig};
+use adk_rust::model::openai_compatible::{OpenAICompatible, OpenAICompatibleConfig};
 use adk_rust::model::{GeminiModel, MockLlm};
 use adk_rust::prelude::*;
 use adk_rust::session::CreateRequest;
@@ -25,6 +26,16 @@ pub fn resolve_model_from_env(cfg: &LoopConfig) -> anyhow::Result<Arc<dyn Llm>> 
                 .or_else(|_| env::var("GEMINI_API_KEY"))
                 .map_err(|_| anyhow::anyhow!("GOOGLE_API_KEY or GEMINI_API_KEY must be set"))?;
             Ok(Arc::new(GeminiModel::new(&key, &cfg.model)?))
+        }
+        ProviderKind::HuggingFace => {
+            let key = env::var("HF_TOKEN")
+                .or_else(|_| env::var("HUGGINGFACE_API_KEY"))
+                .map_err(|_| anyhow::anyhow!("HF_TOKEN or HUGGINGFACE_API_KEY must be set"))?;
+            Ok(Arc::new(OpenAICompatible::new(
+                OpenAICompatibleConfig::new(key, &cfg.model)
+                    .with_provider_name("huggingface")
+                    .with_base_url("https://router.huggingface.co/v1"),
+            )?))
         }
         ProviderKind::OpenAI => {
             let key = env::var("OPENAI_API_KEY")
@@ -162,5 +173,14 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(reply, "ADK-Rust mock loop ready.");
+    }
+
+    #[test]
+    fn huggingface_provider_preset_defaults() {
+        let hf_cfg = LoopConfig::from_env_and_args(Some("prod"), Some("hf"), None);
+        assert_eq!(hf_cfg.provider, ProviderKind::HuggingFace);
+        assert_eq!(hf_cfg.provider.as_str(), "huggingface");
+        assert_eq!(hf_cfg.model, "Qwen/Qwen2.5-Coder-32B-Instruct");
+        assert_eq!(hf_cfg.bigquery_dataset, "aristotele_prod");
     }
 }

@@ -49,6 +49,7 @@ impl AppEnv {
 #[serde(rename_all = "lowercase")]
 pub enum ProviderKind {
     Gemini,
+    HuggingFace,
     OpenAI,
     Anthropic,
     Ollama,
@@ -57,6 +58,7 @@ pub enum ProviderKind {
 impl ProviderKind {
     pub fn parse(raw: &str) -> Self {
         match raw.trim().to_ascii_lowercase().as_str() {
+            "huggingface" | "hf" | "hf_free" => Self::HuggingFace,
             "openai" | "oai" => Self::OpenAI,
             "anthropic" | "claude" => Self::Anthropic,
             "ollama" | "local" => Self::Ollama,
@@ -67,6 +69,7 @@ impl ProviderKind {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Gemini => "gemini",
+            Self::HuggingFace => "huggingface",
             Self::OpenAI => "openai",
             Self::Anthropic => "anthropic",
             Self::Ollama => "ollama",
@@ -76,6 +79,7 @@ impl ProviderKind {
     pub const fn default_model(self) -> &'static str {
         match self {
             Self::Gemini => "gemini-2.5-flash",
+            Self::HuggingFace => "Qwen/Qwen2.5-Coder-32B-Instruct",
             Self::OpenAI => "gpt-5-mini",
             Self::Anthropic => "claude-sonnet-4-5",
             Self::Ollama => "qwen2.5-coder:7b",

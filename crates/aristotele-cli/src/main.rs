@@ -4,7 +4,7 @@ mod tui;
 
 use aristotele_ayefire::{
     AristoteleRuntime, JsonValue, McpStdioClient, MemoryStore, RuntimeConfig, audit_wal_file,
-    detect_available_providers, format_worker_mask, hex_encode, probe_ecosystem,
+    detect_available_providers, find_binary, format_worker_mask, hex_encode, probe_ecosystem,
     resolve_default_home, resolve_sovereign_key, run_mcp_stdio, serve_http, spawn_http_server,
 };
 use aristotele_beehive::{BeeHiveCoordinator, DeliberationRequest, DeliberationStatus, EngramTable};
@@ -41,6 +41,9 @@ struct CliOptions {
     doc: String,
     section: String,
     non_interactive: bool,
+    dry_run: bool,
+    apply: bool,
+    json_output: bool,
     cmd_bin: Option<String>,
     cmd_args: Vec<String>,
     tool_name: Option<String>,
@@ -68,6 +71,9 @@ impl Default for CliOptions {
             doc: "MEMORY.md".to_string(),
             section: "Verified Insights".to_string(),
             non_interactive: false,
+            dry_run: false,
+            apply: false,
+            json_output: false,
             cmd_bin: None,
             cmd_args: Vec::new(),
             tool_name: None,
@@ -101,6 +107,7 @@ fn main() -> ExitCode {
         "verify" => cmd_verify(),
         "bench" => cmd_bench(),
         "setup" => cmd_setup(opts),
+        "dev-setup" => cmd_dev_setup(&opts),
         "doctor" => cmd_doctor(opts),
         "providers" => cmd_providers(),
         "ecosystem" => cmd_ecosystem(),
@@ -164,10 +171,17 @@ fn parse_flags(rest: &[String]) -> Result<CliOptions, String> {
             "--doc" => opts.doc = next_val(&mut i, "--doc")?,
             "--section" => opts.section = next_val(&mut i, "--section")?,
             "--non-interactive" => opts.non_interactive = true,
+            "--dry-run" => opts.dry_run = true,
+            "--apply" => opts.apply = true,
             "--cmd" => opts.cmd_bin = Some(next_val(&mut i, "--cmd")?),
             "--arg" => opts.cmd_args.push(next_val(&mut i, "--arg")?),
             "--tool" => opts.tool_name = Some(next_val(&mut i, "--tool")?),
-            "--json" => opts.tool_json = next_val(&mut i, "--json")?,
+            "--json" => {
+                if rest.get(i + 1).is_some_and(|v| !v.starts_with('-')) {
+                    opts.tool_json = next_val(&mut i, "--json")?;
+                }
+                opts.json_output = true;
+            }
             other if other.starts_with("--") => {
                 return Err(format!("unknown flag '{other}'"));
             }
@@ -266,6 +280,301 @@ fn cmd_setup(opts: CliOptions) -> Result<(), String> {
         store.config.primary_provider, store.config.default_model, store.config.default_rung
     );
     cmd_verify()
+}
+
+fn probe_tcp_loopback(addr: &str) -> bool {
+    use std::net::{SocketAddr, TcpStream};
+    use std::time::Duration;
+    addr.parse::<SocketAddr>()
+        .ok()
+        .and_then(|sa| TcpStream::connect_timeout(&sa, Duration::from_millis(120)).ok())
+        .is_some()
+}
+
+fn probe_python_module(module: &str) -> bool {
+    let Some(py) = find_binary("python3") else {
+        return false;
+    };
+    Command::new(py)
+        .arg("-c")
+        .arg(format!("import {module}"))
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
+
+struct DevToolCheck {
+    name: &'static str,
+    present: bool,
+    path: Option<PathBuf>,
+    note: &'static str,
+}
+
+struct DevEcoCheck {
+    name: &'static str,
+    repo: &'static str,
+    present: bool,
+    detail: String,
+    install_hint: &'static str,
+}
+
+struct DevSetupReport {
+    version: &'static str,
+    os: &'static str,
+    arch: &'static str,
+    home_dir: PathBuf,
+    workspace_dir: PathBuf,
+    devenv_nix: bool,
+    firebase_app: bool,
+    adk_agent_loop: bool,
+    kokoro_http_8880: bool,
+    hf_token_set: bool,
+    tools: Vec<DevToolCheck>,
+    ecosystem: Vec<DevEcoCheck>,
+    applied_steps: Vec<String>,
+}
+
+impl DevSetupReport {
+    fn to_json(&self) -> JsonValue {
+        let tools_json: Vec<JsonValue> = self
+            .tools
+            .iter()
+            .map(|t| {
+                JsonValue::obj(vec![
+                    ("name", JsonValue::Str(t.name.to_string())),
+                    ("present", JsonValue::Bool(t.present)),
+                    (
+                        "path",
+                        match &t.path {
+                            Some(p) => JsonValue::Str(p.display().to_string()),
+                            None => JsonValue::Null,
+                        },
+                    ),
+                    ("note", JsonValue::Str(t.note.to_string())),
+                ])
+            })
+            .collect();
+        let eco_json: Vec<JsonValue> = self
+            .ecosystem
+            .iter()
+            .map(|e| {
+                JsonValue::obj(vec![
+                    ("name", JsonValue::Str(e.name.to_string())),
+                    ("repo", JsonValue::Str(e.repo.to_string())),
+                    ("present", JsonValue::Bool(e.present)),
+                    ("detail", JsonValue::Str(e.detail.clone())),
+                    ("install_hint", JsonValue::Str(e.install_hint.to_string())),
+                ])
+            })
+            .collect();
+        let applied_json: Vec<JsonValue> = self
+            .applied_steps
+            .iter()
+            .map(|s| JsonValue::Str(s.clone()))
+            .collect();
+
+        JsonValue::obj(vec![
+            ("version", JsonValue::Str(self.version.to_string())),
+            ("os", JsonValue::Str(self.os.to_string())),
+            ("arch", JsonValue::Str(self.arch.to_string())),
+            (
+                "home_dir",
+                JsonValue::Str(self.home_dir.display().to_string()),
+            ),
+            (
+                "workspace_dir",
+                JsonValue::Str(self.workspace_dir.display().to_string()),
+            ),
+            ("devenv_nix", JsonValue::Bool(self.devenv_nix)),
+            ("firebase_app", JsonValue::Bool(self.firebase_app)),
+            ("adk_agent_loop", JsonValue::Bool(self.adk_agent_loop)),
+            ("kokoro_http_8880", JsonValue::Bool(self.kokoro_http_8880)),
+            ("hf_token_set", JsonValue::Bool(self.hf_token_set)),
+            ("tools", JsonValue::Arr(tools_json)),
+            ("ecosystem", JsonValue::Arr(eco_json)),
+            ("applied_steps", JsonValue::Arr(applied_json)),
+        ])
+    }
+}
+
+fn collect_dev_setup_report(opts: &CliOptions) -> Result<DevSetupReport, String> {
+    let hw = KolibryEngine::hardware_profile();
+    let home = effective_home(opts);
+    let ws = &opts.workspace;
+
+    let tool_specs: &[(&str, &str)] = &[
+        ("rustc", "Rust compiler (workspace & adk-agent-loop)"),
+        ("cargo", "Cargo build runner"),
+        ("sccache", "Compiler cache (configured in devenv.nix)"),
+        ("devenv", "Nix reproducible shell (devenv.nix)"),
+        ("node", "Node.js 22+ (firebase-app & JS validation)"),
+        ("java", "OpenJDK 21+ (Firebase Firestore Emulator)"),
+        ("npx", "Runs firebase-tools / skills CLI"),
+        ("gcloud", "GCP IAM & project CLI"),
+        ("bq", "BigQuery aristotele_dev / aristotele_prod schema CLI"),
+    ];
+    let tools = tool_specs
+        .iter()
+        .map(|(name, note)| {
+            let path = find_binary(name);
+            DevToolCheck {
+                name,
+                present: path.is_some(),
+                path,
+                note,
+            }
+        })
+        .collect();
+
+    let up_bin = find_binary("up")
+        .or_else(|| find_binary("upz"))
+        .or_else(|| find_binary("wupz"));
+    let ospop_bin = find_binary("ospop");
+    let beliefs_bin = find_binary("llm-believes");
+    let beliefs_py = beliefs_bin.is_some() || probe_python_module("llm_beliefs");
+    let kokoro_bin = find_binary("kokoro-speak").or_else(|| find_binary("kokoros"));
+    let kokoro_http_8880 = probe_tcp_loopback("127.0.0.1:8880");
+
+    let ecosystem = vec![
+        DevEcoCheck {
+            name: "up / upz / wupz",
+            repo: "https://github.com/8b-is/upz",
+            present: up_bin.is_some(),
+            detail: up_bin
+                .as_ref()
+                .map(|p| format!("found at {}", p.display()))
+                .unwrap_or_else(|| "not on PATH".to_string()),
+            install_hint: "zig build-exe -O ReleaseSafe -lc up/src/main.zig -femit-bin=~/.local/bin/up",
+        },
+        DevEcoCheck {
+            name: "omnispherepop (ospop)",
+            repo: "https://github.com/8b-is/omnispherepop",
+            present: ospop_bin.is_some(),
+            detail: ospop_bin
+                .as_ref()
+                .map(|p| format!("CLI at {} (+ in-process kolibry pack5)", p.display()))
+                .unwrap_or_else(|| "in-process pack5 active; external CLI optional".to_string()),
+            install_hint: "cargo install ospop-cli",
+        },
+        DevEcoCheck {
+            name: "llm-belie-fs (llm-believes)",
+            repo: "https://github.com/peterlodri-sec/llm-belie-fs",
+            present: beliefs_py,
+            detail: if let Some(b) = beliefs_bin {
+                format!("CLI at {} (+ Studio 7-scorer endpoint)", b.display())
+            } else if beliefs_py {
+                "Python package `llm_beliefs` importable (+ Studio 7-scorer endpoint)".to_string()
+            } else {
+                "Studio built-in 7-scorer endpoint active; Python package optional".to_string()
+            },
+            install_hint: "pip install git+https://github.com/peterlodri-sec/llm-belie-fs.git",
+        },
+        DevEcoCheck {
+            name: "kokoro-tiny (kokoro-speak)",
+            repo: "https://github.com/8b-is/kokoro-tiny",
+            present: kokoro_bin.is_some() || kokoro_http_8880,
+            detail: if kokoro_http_8880 {
+                "Kokoro HTTP server listening on 127.0.0.1:8880".to_string()
+            } else if let Some(b) = kokoro_bin {
+                format!("CLI at {}", b.display())
+            } else {
+                "Browser WebGPU Kokoro-82M / SpeechSynthesis ready; local CLI optional".to_string()
+            },
+            install_hint: "cargo install --git https://github.com/8b-is/kokoro-tiny kokoro-tiny",
+        },
+    ];
+
+    let hf_token_set = std::env::var("HF_TOKEN").is_ok_and(|v| !v.is_empty())
+        || std::env::var("HUGGINGFACE_API_KEY").is_ok_and(|v| !v.is_empty());
+
+    let mut applied_steps = Vec::new();
+    if opts.apply && !opts.dry_run {
+        let _store = MemoryStore::open_or_bootstrap(home.clone())?;
+        applied_steps.push(format!("bootstrapped Aristotele home at {}", home.display()));
+        if let Some(ref up_path) = up_bin
+            && let Ok(out) = Command::new(up_path)
+                .args(["setup", "@8b", "--dry-run"])
+                .output()
+        {
+            applied_steps.push(format!(
+                "up setup @8b --dry-run (exit={})",
+                out.status.code().unwrap_or(-1)
+            ));
+        }
+    }
+
+    Ok(DevSetupReport {
+        version: env!("CARGO_PKG_VERSION"),
+        os: hw.os,
+        arch: hw.arch,
+        home_dir: home,
+        workspace_dir: ws.clone(),
+        devenv_nix: ws.join("devenv.nix").exists(),
+        firebase_app: ws.join("firebase-app").join("firebase.json").exists(),
+        adk_agent_loop: ws.join("adk-agent-loop").join("Cargo.toml").exists(),
+        kokoro_http_8880,
+        hf_token_set,
+        tools,
+        ecosystem,
+        applied_steps,
+    })
+}
+
+fn cmd_dev_setup(opts: &CliOptions) -> Result<(), String> {
+    let report = collect_dev_setup_report(opts)?;
+    if opts.json_output {
+        println!("{}", report.to_json().to_json_string());
+        return Ok(());
+    }
+
+    println!(
+        "Aristotele Dev Setup v{} ({}/{})",
+        report.version, report.os, report.arch
+    );
+    println!(
+        "  Workspace:       {} (devenv.nix={}, firebase-app={}, adk-agent-loop={})",
+        report.workspace_dir.display(),
+        report.devenv_nix,
+        report.firebase_app,
+        report.adk_agent_loop
+    );
+    println!("  Home directory:  {}", report.home_dir.display());
+    println!(
+        "  HF Router Auth:  {}",
+        if report.hf_token_set {
+            "HF_TOKEN configured"
+        } else {
+            "not set (export HF_TOKEN for router.huggingface.co free tier)"
+        }
+    );
+    println!("  Toolchain:");
+    for t in &report.tools {
+        let tag = if t.present { "OK  " } else { "MISS" };
+        let loc = t
+            .path
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| "not found".to_string());
+        println!("    [{tag}] {:<10} {} ({})", t.name, loc, t.note);
+    }
+    println!("  Behind-the-Scenes 8b-is & Voice Ecosystem:");
+    for e in &report.ecosystem {
+        let tag = if e.present { "READY" } else { "OPT  " };
+        println!("    [{tag}] {:<28} {}", e.name, e.detail);
+        if !e.present {
+            println!("            install: {}", e.install_hint);
+        }
+    }
+    if !report.applied_steps.is_empty() {
+        println!("  Applied:");
+        for step in &report.applied_steps {
+            println!("    - {step}");
+        }
+    } else if opts.dry_run {
+        println!("  Mode: dry-run (pass --apply to bootstrap home and orchestrate `up`)");
+    } else {
+        println!("  Next: run `devenv shell` or `aristotele dev-setup --apply`, then `cd firebase-app && npm run dev:emulators`");
+    }
+    Ok(())
 }
 
 fn cmd_doctor(opts: CliOptions) -> Result<(), String> {
@@ -1073,8 +1382,10 @@ fn print_help() {
 
 USAGE:
   aristotele setup [FLAGS]                Bootstrap ~/.aristotele memory, config, policy & .aye_consciousness.m8
+  aristotele dev-setup [--dry-run|--apply|--json]
+                                          Inspect/orchestrate devenv, up/upz/wupz, ospop, llm-belie-fs, kokoro & Firebase/BQ
   aristotele doctor [FLAGS]               Check hardware, memory, WAL, providers, and wired 8b-is projects
-  aristotele providers                    List all 24 supported local, LAN, HTTPS & CLI subscription providers
+  aristotele providers                    List all supported local, LAN, HTTPS (incl. huggingface) & CLI providers
   aristotele ecosystem                    Show status & MCP/CLI wiring for 8b-is repositories
   aristotele memory [show|add <note>|search <q>]
                                           Inspect, append to, or search MEMORY.md / USER.md / SOUL.md / skills
@@ -1102,8 +1413,28 @@ FLAGS:
   --no-wal                Run stateless without reading/writing a WAL file
   --engram <path>         O(1) Engram TSV path (default: <home>/sessions/engram.tsv)
   --rung <0..3>           honest-auth capability rung (default from config.json or 1 = Rung1WorkspaceRead)
-  --provider <id|url>     Provider preset (ollama, osaurus, openai, anthropic, gemini, openrouter, cli:claude, ...) or http(s):// URL
+  --provider <id|url>     Provider preset (huggingface, ollama, osaurus, openai, anthropic, gemini, cli:claude, ...) or http(s):// URL
   --model <name>          Model name passed to provider",
         env!("CARGO_PKG_VERSION")
     );
+}
+
+#[cfg(test)]
+mod dev_setup_tests {
+    use super::*;
+
+    #[test]
+    fn dev_setup_report_serializes_clean_json() {
+        let opts = CliOptions {
+            dry_run: true,
+            json_output: true,
+            ..Default::default()
+        };
+        let report = collect_dev_setup_report(&opts).unwrap();
+        let raw = report.to_json().to_json_string();
+        let parsed = JsonValue::parse(&raw).unwrap();
+        assert!(parsed.get("tools").and_then(|v| v.as_array()).is_some());
+        let eco = parsed.get("ecosystem").and_then(|v| v.as_array()).unwrap();
+        assert_eq!(eco.len(), 4);
+    }
 }

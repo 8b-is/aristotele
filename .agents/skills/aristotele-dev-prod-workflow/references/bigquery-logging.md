@@ -7,7 +7,7 @@ Aristotele isolates development and production observability across both BigQuer
 ```sh
 bq mk --dataset --location=US ailogic-74fae:aristotele_dev
 bq mk --dataset --location=US ailogic-74fae:aristotele_prod
-bq query --use_legacy_sql=false < firebase-app/analytics/bigquery-schema.sql
+bq query --project_id=ailogic-74fae --use_legacy_sql=false < firebase-app/analytics/bigquery-schema.sql
 ```
 
 Both `aristotele_dev.agent_events` and `aristotele_prod.agent_events` are partitioned by `DATE(recorded_at)` and clustered by `(environment, provider, status)`:

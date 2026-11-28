@@ -44,8 +44,17 @@ pub struct ProviderPreset {
     pub requires_network: bool,
 }
 
-/// Complete registry of 24 supported provider presets (local, LAN, cloud HTTPS, and subscription CLIs).
+/// Complete registry of 25 supported provider presets (local, LAN, cloud HTTPS, and subscription CLIs).
 pub const PROVIDER_PRESETS: &[ProviderPreset] = &[
+    ProviderPreset {
+        id: "huggingface",
+        display_name: "Hugging Face Inference Router (Free Open Models)",
+        dialect: ProviderDialect::OpenAiCompat,
+        base_url: "https://router.huggingface.co/v1",
+        default_model: "Qwen/Qwen2.5-Coder-32B-Instruct",
+        api_key_env: "HF_TOKEN",
+        requires_network: true,
+    },
     ProviderPreset {
         id: "kolibry",
         display_name: "Kolibry Ternary + Engram (In-Process)",
@@ -288,8 +297,10 @@ impl ProviderSpec {
             } else {
                 None
             };
-            let alt_gemini = if preset.id == "gemini" && env_key.is_none() {
+            let alt_key = if preset.id == "gemini" && env_key.is_none() {
                 std::env::var("GOOGLE_API_KEY").ok().filter(|v| !v.is_empty())
+            } else if preset.id == "huggingface" && env_key.is_none() {
+                std::env::var("HUGGINGFACE_API_KEY").ok().filter(|v| !v.is_empty())
             } else {
                 None
             };
@@ -301,7 +312,7 @@ impl ProviderSpec {
                     .filter(|s| !s.trim().is_empty())
                     .unwrap_or(preset.default_model)
                     .to_string(),
-                api_key: api_key_override.or(env_key).or(alt_gemini),
+                api_key: api_key_override.or(env_key).or(alt_key),
             };
         }
 
@@ -496,7 +507,9 @@ pub fn detect_available_providers_with_keys(saved_keys: &[(String, String)]) -> 
                     let key_set = has_saved_key
                         || std::env::var(p.api_key_env).is_ok_and(|v| !v.is_empty())
                         || (p.id == "gemini"
-                            && std::env::var("GOOGLE_API_KEY").is_ok_and(|v| !v.is_empty()));
+                            && std::env::var("GOOGLE_API_KEY").is_ok_and(|v| !v.is_empty()))
+                        || (p.id == "huggingface"
+                            && std::env::var("HUGGINGFACE_API_KEY").is_ok_and(|v| !v.is_empty()));
                     if key_set && has_curl {
                         let source = if has_saved_key { "API key saved" } else { p.api_key_env };
                         (true, format!("{source} — ready"))
@@ -531,6 +544,7 @@ pub fn auto_detect_best_provider(saved_keys: &[(String, String)]) -> Vec<Provide
         "lmstudio",
         "llamacpp",
         "vllm",
+        "huggingface",
         "anthropic",
         "openai",
         "gemini",
@@ -1031,9 +1045,15 @@ mod tests {
         assert_eq!(c.base_url, "cli://claude");
 
         let statuses = detect_available_providers();
-        assert!(statuses.len() >= 24);
+        assert!(statuses.len() >= 25);
         assert!(statuses.iter().any(|s| s.id == "kolibry" && s.available));
+        assert!(statuses.iter().any(|s| s.id == "huggingface"));
         assert!(statuses.iter().any(|s| s.id == "maple"));
+
+        let hf = ProviderSpec::resolve("huggingface", None, None);
+        assert_eq!(hf.dialect, ProviderDialect::OpenAiCompat);
+        assert_eq!(hf.base_url, "https://router.huggingface.co/v1");
+        assert_eq!(hf.model, "Qwen/Qwen2.5-Coder-32B-Instruct");
 
         let maple = ProviderSpec::resolve("maple", None, None);
         assert_eq!(maple.model, "deepgrove/maple-preview");

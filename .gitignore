@@ -18,3 +18,8 @@ ui-debug.log
 
 # Standalone ADK-Rust target directory
 /adk-agent-loop/target
+
+# Nix / devenv reproducible environments
+.devenv/
+.devenv.flake.nix
+.direnv/

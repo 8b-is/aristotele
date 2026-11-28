@@ -34,7 +34,7 @@ Keep this guide alongside you when wiring up **Firebase AI Logic**, **Firebase A
    ```sh
    bq mk --dataset --location=US ailogic-74fae:aristotele_dev
    bq mk --dataset --location=US ailogic-74fae:aristotele_prod
-   bq query --use_legacy_sql=false < firebase-app/analytics/bigquery-schema.sql
+   bq query --project_id=ailogic-74fae --use_legacy_sql=false < firebase-app/analytics/bigquery-schema.sql
    ```
 5. **Run Local Dev Emulators + ADK-Rust Behind-the-Scenes Agent Loop:**
    ```sh
