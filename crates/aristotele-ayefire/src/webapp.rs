@@ -322,6 +322,7 @@ pre.code{background:var(--bg);border:1px solid var(--line);border-radius:10px;pa
               <span class="muted" id="tour-status-msg" style="font-size:12px">Pre-wired to live ailogic-74fae Hybrid AI — click steps 1 -&gt; 3.</span>
             </div>
             <div class="row" style="gap:6px">
+              <button type="button" class="btn sm" data-tour-act="harness" title="Open Harness &amp; Loop Diff-Gate Demo">Diff-Gate Demo -&gt;</button>
               <button type="button" class="btn sm" id="btn-tour-reconnect" data-tour-act="reconnect" style="display:none">Reconnect &amp; Sync Queue</button>
               <button type="button" class="btn sm" data-tour-act="reset">Reset</button>
               <button type="button" class="btn sm" data-tour-act="dismiss">Dismiss</button>
@@ -330,7 +331,7 @@ pre.code{background:var(--bg);border:1px solid var(--line);border-radius:10px;pa
           <div class="tour-steps">
             <button type="button" class="tour-step" data-tour-step="1">
               <strong><span>1. Hybrid Auto + WebMCP</span><span class="pill" id="tour-b1">Run</span></strong>
-              <span>Auto-routes on-device Nano -&gt; Gemini 2.5 Flash + hardware probe</span>
+              <span>Auto-routes on-device Nano -&gt; Gemini 3.8 Flash + hardware probe</span>
             </button>
             <button type="button" class="tour-step" data-tour-step="2">
               <strong><span>2. Offline Continuity Proof</span><span class="pill" id="tour-b2">Run</span></strong>
@@ -358,6 +359,7 @@ pre.code{background:var(--bg);border:1px solid var(--line);border-radius:10px;pa
               <option value="private_guard">HITL: Guard Cloud</option>
             </select>
             <button type="button" class="pill" id="device-tier-pill" style="cursor:pointer" title="View detected hardware &amp; downloadable on-device models">Detecting device...</button>
+            <button type="button" class="btn sm" id="btn-sim-offline-bar" title="Toggle simulated offline cutover without opening DevTools">Simulate Offline</button>
             <span class="pill" id="nano-status-pill">Checking Gemini Nano...</span>
           </div>
         </div>
@@ -661,7 +663,7 @@ pre.code{background:var(--bg);border:1px solid var(--line);border-radius:10px;pa
                 <option value="only_in_cloud">ONLY_IN_CLOUD (Gemini Cloud Only)</option>
               </select>
             </div>
-            <div><label>Cloud Fallback Model</label><input class="inp" id="fb-model" value="gemini-2.5-flash" placeholder="gemini-2.5-flash"></div>
+            <div><label>Cloud Fallback Model</label><input class="inp" id="fb-model" value="gemini-3.8-flash" placeholder="gemini-3.8-flash"></div>
             <div><label>App Check reCAPTCHA Enterprise Site Key (optional)</label><input class="inp" id="fb-appcheck" placeholder="6Le... (or use Debug Mode)"></div>
           </div>
           <div class="row" style="gap:16px;flex-wrap:wrap;margin-top:10px">
@@ -866,6 +868,10 @@ pre.code{background:var(--bg);border:1px solid var(--line);border-radius:10px;pa
                 <div class="muted" id="kpi-bq-sub">ailogic-74fae BigQuery schema</div>
               </div>
             </div>
+            <div id="bq-live-ticker" class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);margin-top:8px;font-size:12px">
+              <span id="bq-ticker-text">Live Ticker: <strong>0</strong> local / <strong>0</strong> total turns · <strong>$0.0000 saved</strong> vs Cloud Gemini -&gt; <code>ailogic-74fae.aristotele_prod.agent_events</code></span>
+              <button type="button" class="btn sm" id="btn-tel-refresh-ticker">Refresh Live Ticker</button>
+            </div>
             <div>
               <div class="row" style="justify-content:space-between;font-size:12px">
                 <span>Routing Split (On-Device / Engram Cache / Cloud)</span>
@@ -977,8 +983,12 @@ pre.code{background:var(--bg);border:1px solid var(--line);border-radius:10px;pa
               <strong>Harness, Loop &amp; Graph Control Plane</strong>
               <div class="muted" style="font-size:12px">Store durable contracts &amp; rejected attempts outside context windows, arm stall-exit loop guards, and inspect your Ship-First safety score.</div>
             </div>
-            <span class="pill good" id="harness-score-pill">Harness Score: 0/10</span>
+            <div class="row" style="gap:6px;flex-wrap:wrap">
+              <span class="pill accent" id="hc-loop-pill">Node: plan · Attempt 0/5 · Exit: continue</span>
+              <span class="pill good" id="harness-score-pill">Harness Score: 0/10</span>
+            </div>
           </div>
+          <div id="hc-graph-strip" class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:10px"></div>
           <div class="grid two">
             <div>
               <label>Contract Goal (Stable Prompt Prefix)</label>
@@ -1002,10 +1012,13 @@ pre.code{background:var(--bg);border:1px solid var(--line);border-radius:10px;pa
           </div>
           <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:12px">
             <button type="button" class="btn primary sm" id="btn-hc-save">Save Contract &amp; Prefix</button>
+            <button type="button" class="btn sm accent" id="btn-hc-demo-hack">Try to Reward-Hack (Diff-Gate Demo)</button>
             <button type="button" class="btn sm" id="btn-hc-audit">Run Ship-First Audit</button>
+            <button type="button" class="btn sm" id="btn-hc-reset-loop">Reset Loop</button>
             <button type="button" class="btn sm danger" id="btn-hc-clear">Clear Contract</button>
           </div>
           <div id="hc-out" class="muted" style="margin-top:8px;font-size:12px"></div>
+          <pre class="code" id="hc-diff-log" style="margin-top:10px;max-height:180px;overflow:auto">Click "Try to Reward-Hack (Diff-Gate Demo)" to test blocking edits to .env.production, protected existing tests, and out-of-contract files.</pre>
           <div id="harness-checklist-grid" class="grid" style="margin-top:12px"></div>
         </div>
         </div>
@@ -1169,7 +1182,7 @@ let S = {
   honcho: null,
   palace: null,
   engrams: [],
-  firebase: { enabled:false, api_key:'', auth_domain:'', project_id:'', app_id:'', backend:'google_ai', inference_mode:'prefer_on_device', cloud_model:'gemini-2.5-flash', app_check_site_key:'', app_check_debug:true, google_search_grounding:false, webmcp_tools:true },
+  firebase: { enabled:false, api_key:'', auth_domain:'', project_id:'', app_id:'', backend:'google_ai', inference_mode:'prefer_on_device', cloud_model:'gemini-3.8-flash', app_check_site_key:'', app_check_debug:false, google_search_grounding:false, webmcp_tools:true },
   hybridStats: { on_device_turns:0, cloud_turns:0, engram_turns:0, local_turns:0, privacy_pct:100 },
   quickRoute: localStorage.getItem('aristotele_quick_route') || 'prefer_on_device',
   hitlMode: localStorage.getItem('aristotele_hitl') || 'auto',
@@ -1194,8 +1207,9 @@ let S = {
   adkRemoteSummary: null,
   remoteConfig: {
     default_inference_mode: 'prefer_on_device',
-    default_cloud_model: 'gemini-2.5-flash',
+    default_cloud_model: 'gemini-3.8-flash',
     default_hf_model: 'Qwen/Qwen2.5-Coder-32B-Instruct',
+    adk_endpoint_url: '',
     hitl_policy_default: 'auto',
     kokoro_default_voice: 'af_heart',
     judge_tour_enabled: true,
@@ -1205,7 +1219,8 @@ let S = {
   fcmToken: localStorage.getItem('aristotele_fcm_token') || '',
   fcmEnabled: localStorage.getItem('aristotele_fcm_enabled') === '1',
   vaultItems: [],
-  contract: { goal:'', done_when:[], rejected:[], max_retries:5, stall_window:3, protect_tests:true }
+  contract: { goal:'', done_when:[], rejected:[], max_retries:5, stall_window:3, protect_tests:true },
+  harnessLoop: { node:'plan', attempt:0, max_attempts:5, stall_window:3, fail_counts:[], exit:'continue', logs:[] }
 };
 
 let FB_MOD = null;
@@ -1221,6 +1236,7 @@ let FB_USER = null;
 let FB_EMULATORS_ATTACHED = false;
 
 const AILOGIC_VAPID_KEY = 'BJR1a-JKtcQ2rIKdATxtNaLUvQuhBQHP0rzFxIfscsxK-47FMDOteVBzNpMFJ9xxDABsOGVoT-AoyEVY2OcSTeM';
+const AILOGIC_APP_CHECK_SITE_KEY = '6LfNzzYuAAAAALtPp5Y_3dQv-KrID2oykF3Q60B4';
 
 const AILOGIC_PRESETS = {
   production: {
@@ -1229,7 +1245,8 @@ const AILOGIC_PRESETS = {
     auth_domain: 'ailogic-74fae.firebaseapp.com',
     storage_bucket: 'ailogic-74fae.firebasestorage.app',
     messaging_sender_id: '1031258784135',
-    app_id: '1:1031258784135:web:bf91ebb9b86dc7395d5322'
+    app_id: '1:1031258784135:web:bf91ebb9b86dc7395d5322',
+    app_check_site_key: AILOGIC_APP_CHECK_SITE_KEY
   },
   development: {
     api_key: 'AIzaSyAdIq9cpZy7FrqQe3R6pU8HNI076D1jJSk',
@@ -1237,7 +1254,8 @@ const AILOGIC_PRESETS = {
     auth_domain: 'ailogic-74fae.firebaseapp.com',
     storage_bucket: 'ailogic-74fae.firebasestorage.app',
     messaging_sender_id: '1031258784135',
-    app_id: '1:1031258784135:web:444362aad8a51eb35d5322'
+    app_id: '1:1031258784135:web:444362aad8a51eb35d5322',
+    app_check_site_key: AILOGIC_APP_CHECK_SITE_KEY
   }
 };
 
@@ -1308,9 +1326,9 @@ function ensureStandaloneSeed() {
   if (!lsLoad('sessions', null)) lsSave('sessions', []);
   if (!lsLoad('engrams', null)) lsSave('engrams', []);
   const existingFb = lsLoad('firebase', null);
+  const env = currentFbEnv();
+  const p = AILOGIC_PRESETS[env] || AILOGIC_PRESETS.production;
   if (!existingFb || (!existingFb.enabled && !existingFb.api_key && !existingFb.user_disabled)) {
-    const env = currentFbEnv();
-    const p = AILOGIC_PRESETS[env] || AILOGIC_PRESETS.production;
     lsSave('firebase', {
       ...S.firebase,
       enabled: true,
@@ -1322,12 +1340,19 @@ function ensureStandaloneSeed() {
       app_id: p.app_id,
       backend: 'google_ai',
       inference_mode: 'prefer_on_device',
-      cloud_model: 'gemini-2.5-flash',
+      cloud_model: 'gemini-3.8-flash',
+      app_check_site_key: p.app_check_site_key || AILOGIC_APP_CHECK_SITE_KEY,
       app_check_debug: env === 'development',
       google_search_grounding: false,
       webmcp_tools: true,
       user_disabled: false
     });
+  } else if (existingFb && existingFb.project_id === 'ailogic-74fae') {
+    let dirty = false;
+    if (existingFb.cloud_model === 'gemini-2.5-flash') { existingFb.cloud_model = 'gemini-3.8-flash'; dirty = true; }
+    if (!existingFb.app_check_site_key) { existingFb.app_check_site_key = p.app_check_site_key || AILOGIC_APP_CHECK_SITE_KEY; dirty = true; }
+    if (env === 'production' && existingFb.app_check_debug === true) { existingFb.app_check_debug = false; dirty = true; }
+    if (dirty) lsSave('firebase', existingFb);
   }
 }
 
@@ -1682,7 +1707,7 @@ async function ensureFirebaseClient() {
   const env = currentFbEnv();
   const keyHash = fb.api_key + '|' + fb.project_id + '|' + fb.app_id + '|' + fb.backend + '|' + fb.app_check_site_key + '|' + env;
   if (!FB_APP || FB_APP.__keyHash !== keyHash) {
-    if (fb.app_check_debug || env === 'development') self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+    if (env === 'development' && fb.app_check_debug) self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
     const appName = 'aristotele-hybrid-' + Date.now();
     FB_APP = FB_MOD.initializeApp({
       apiKey: fb.api_key,
@@ -1749,6 +1774,8 @@ async function applyAilogicPreset(saveNow) {
   document.getElementById('fb-project').value = p.project_id;
   document.getElementById('fb-appid').value = p.app_id;
   document.getElementById('fb-authdom').value = p.auth_domain;
+  document.getElementById('fb-model').value = 'gemini-3.8-flash';
+  document.getElementById('fb-appcheck').value = p.app_check_site_key || AILOGIC_APP_CHECK_SITE_KEY;
   document.getElementById('fb-enabled').checked = true;
   document.getElementById('fb-debug').checked = (env === 'development');
   FB_APP = null; FB_AI = null; FB_AUTH = null; FB_DB = null;
@@ -1840,7 +1867,7 @@ function mapInferenceMode(mod, modeStr) {
 async function runFirebaseHybridChat(prompt, ctx, routeMode, attachment, onChunk) {
   const t0 = performance.now();
   const fb = S.firebase || {};
-  const cloudModel = fb.cloud_model || 'gemini-2.5-flash';
+  const cloudModel = fb.cloud_model || 'gemini-3.8-flash';
 
   // If Chrome Gemini Nano is NOT ready and route allows cloud escalation, avoid letting
   // firebase-ai.js call a potentially stalled window.LanguageModel.availability() probe.
@@ -2096,7 +2123,7 @@ function renderHeaderState() {
     pill.innerHTML = ICONS.cloud + '<span>' + esc(prov) + '</span>';
     pill.className = 'pill info';
   } else if (S.quickRoute !== 'local_rust' && (fb.enabled || S.nanoReady)) {
-    const label = fb.enabled ? ('Firebase Hybrid · ' + (fb.cloud_model || 'gemini-2.5-flash')) : 'Chrome Gemini Nano';
+    const label = fb.enabled ? ('Firebase Hybrid · ' + (fb.cloud_model || 'gemini-3.8-flash')) : 'Chrome Gemini Nano';
     pill.innerHTML = ICONS.sparkles + '<span>' + esc(label) + '</span>';
     pill.className = 'pill good';
   } else if ((s.primary_provider || 'kolibry') === 'kolibry') {
@@ -2162,6 +2189,19 @@ function renderNetworkState() {
   }
   const reconBtn = document.getElementById('btn-tour-reconnect');
   if (reconBtn) reconBtn.style.display = S.simOffline ? '' : 'none';
+  const simBarBtn = document.getElementById('btn-sim-offline-bar');
+  if (simBarBtn) {
+    if (!S.online) {
+      simBarBtn.textContent = 'Browser Offline' + qSuffix;
+      simBarBtn.className = 'btn sm danger';
+    } else if (S.simOffline) {
+      simBarBtn.textContent = 'Reconnect Online' + qSuffix;
+      simBarBtn.className = 'btn sm primary';
+    } else {
+      simBarBtn.textContent = 'Simulate Offline';
+      simBarBtn.className = 'btn sm';
+    }
+  }
 }
 
 async function flushOfflineQueue(reason) {
@@ -2403,9 +2443,22 @@ function recordTelemetryTurn(msg, sessionId) {
 
 function renderTelemetryDashboard() {
   const st = computeLocalSavings();
+  const rem = S.adkRemoteSummary;
+  const totalSaved = rem && typeof rem.est_savings_usd === 'number'
+    ? Math.max(st.savedUsd, Number(rem.est_savings_usd))
+    : st.savedUsd;
+  const dispPrivacy = rem && typeof rem.total_turns === 'number' && rem.total_turns > st.total && typeof rem.privacy_pct === 'number'
+    ? Number(rem.privacy_pct)
+    : st.privacyPct;
+  const dispTotal = rem && typeof rem.total_turns === 'number' && rem.total_turns > st.total
+    ? Number(rem.total_turns)
+    : st.total;
+  const dispLocal = rem && typeof rem.total_turns === 'number' && rem.total_turns > st.total
+    ? Number((rem.on_device_turns || 0) + (rem.engram_turns || 0))
+    : st.localTurns;
   const topSav = document.getElementById('top-savings-pill');
   if (topSav) {
-    topSav.textContent = '$' + st.savedUsd.toFixed(2) + ' saved';
+    topSav.textContent = '$' + totalSaved.toFixed(4) + ' saved · ' + dispPrivacy + '% local';
   }
   const elPriv = document.getElementById('kpi-privacy');
   const elPrivSub = document.getElementById('kpi-privacy-sub');
@@ -2415,14 +2468,21 @@ function renderTelemetryDashboard() {
   const elLatSub = document.getElementById('kpi-latency-sub');
   const elBq = document.getElementById('kpi-bq-count');
   const elBqSub = document.getElementById('kpi-bq-sub');
-  if (elPriv) elPriv.textContent = st.privacyPct + '%';
-  if (elPrivSub) elPrivSub.textContent = `${st.localTurns} local / ${st.total} total turns`;
-  if (elSav) elSav.textContent = '$' + st.savedUsd.toFixed(4);
+  if (elPriv) elPriv.textContent = dispPrivacy + '%';
+  if (elPrivSub) elPrivSub.textContent = `${dispLocal} local / ${dispTotal} total turns`;
+  if (elSav) elSav.textContent = '$' + totalSaved.toFixed(4);
   if (elTokSub) elTokSub.textContent = st.tokensSaved.toLocaleString() + ' tokens kept local';
   if (elLat) elLat.textContent = st.avgAllMs + ' ms';
   if (elLatSub) elLatSub.textContent = `Local ${st.avgLocalMs}ms vs Cloud ${st.avgCloudMs}ms`;
-  if (elBq) elBq.textContent = String(st.total);
-  if (elBqSub) elBqSub.textContent = 'ailogic-74fae · ' + (currentFbEnv() === 'development' ? 'aristotele_dev' : 'aristotele_prod');
+  if (elBq) elBq.textContent = String(dispTotal);
+  const dsName = (currentFbEnv() === 'development' ? 'aristotele_dev' : 'aristotele_prod');
+  if (elBqSub) elBqSub.textContent = 'ailogic-74fae · ' + dsName;
+  const tickEl = document.getElementById('bq-ticker-text');
+  if (tickEl) {
+    const bqPath = (rem && rem.bq_table) ? rem.bq_table : ('ailogic-74fae.' + dsName + '.agent_events');
+    const modeNote = rem ? 'ADK + BigQuery synced' : 'Local + Firestore meter';
+    tickEl.innerHTML = `Live Ticker (${esc(modeNote)}): <strong>${dispLocal}</strong> local / <strong>${dispTotal}</strong> total turns · <strong>$${totalSaved.toFixed(4)} saved</strong> (${dispPrivacy}% private) -&gt; <code>${esc(bqPath)}</code>`;
+  }
 
   const denom = Math.max(st.total, 1);
   const wOn = st.total ? Math.round((st.onDevice * 100) / denom) : 100;
@@ -2508,6 +2568,26 @@ async function pushTelemetryToAdk() {
   }
 }
 
+async function refreshLiveSavingsTicker() {
+  const out = document.getElementById('tel-out');
+  const base = cleanAdkUrl();
+  try {
+    const r = await fetch(base + '/v1/savings');
+    const j = await r.json();
+    if (r.ok && j && j.summary) {
+      S.adkRemoteSummary = j.summary;
+      renderTelemetryDashboard();
+      if (out) out.textContent = `Live ticker synced from ${j.summary.bq_table || base}: $${Number(j.summary.est_savings_usd || 0).toFixed(4)} saved across ${j.summary.total_turns || 0} turns.`;
+      toast('Synced live BigQuery savings ticker');
+      return;
+    }
+  } catch {}
+  renderTelemetryDashboard();
+  const st = computeLocalSavings();
+  if (out) out.textContent = `Refreshed client savings ticker ($${st.savedUsd.toFixed(4)} saved, ${st.privacyPct}% local). ADK/Cloud Run sink offline or not set.`;
+  toast('Refreshed Hybrid Savings ticker');
+}
+
 async function syncTelemetryToFirestore() {
   const out = document.getElementById('tel-out');
   const evs = S.telemetryEvents || [];
@@ -2582,7 +2662,8 @@ function renderRemoteConfig() {
   if (box) {
     box.innerHTML = [
       `<span class="pill accent">route: ${esc(rc.default_inference_mode || 'prefer_on_device')}</span>`,
-      `<span class="pill info">cloud: ${esc(rc.default_cloud_model || 'gemini-2.5-flash')}</span>`,
+      `<span class="pill info">cloud: ${esc(rc.default_cloud_model || 'gemini-3.8-flash')}</span>`,
+      rc.adk_endpoint_url ? `<span class="pill good">adk: ${esc(rc.adk_endpoint_url)}</span>` : '',
       `<span class="pill">hf: ${esc((rc.default_hf_model || '').split('/').pop())}</span>`,
       `<span class="pill">hitl: ${esc(rc.hitl_policy_default || 'auto')}</span>`,
       `<span class="pill">voice: ${esc(rc.kokoro_default_voice || 'af_heart')}</span>`,
@@ -2614,14 +2695,19 @@ async function fetchRemoteConfig(applyDefaults = false) {
     const bool = k => mod.getValue(rc, k).asBoolean();
     S.remoteConfig = {
       default_inference_mode: str('default_inference_mode') || 'prefer_on_device',
-      default_cloud_model: str('default_cloud_model') || 'gemini-2.5-flash',
+      default_cloud_model: str('default_cloud_model') || 'gemini-3.8-flash',
       default_hf_model: str('default_hf_model') || 'Qwen/Qwen2.5-Coder-32B-Instruct',
+      adk_endpoint_url: str('adk_endpoint_url') || '',
       hitl_policy_default: str('hitl_policy_default') || 'auto',
       kokoro_default_voice: str('kokoro_default_voice') || 'af_heart',
       judge_tour_enabled: bool('judge_tour_enabled'),
       webmcp_tools_enabled: bool('webmcp_tools_enabled'),
       banner_message: str('banner_message') || ''
     };
+    if (S.remoteConfig.adk_endpoint_url && !localStorage.getItem('aristotele_adk_url')) {
+      S.adkUrl = S.remoteConfig.adk_endpoint_url.replace(/\/+$/, '');
+      renderTelemetryDashboard();
+    }
     renderRemoteConfig();
     if (pill) {
       pill.textContent = activated ? 'Remote Config: Live Synced' : 'Remote Config: Cached Live';
@@ -2876,9 +2962,50 @@ function loadHarnessContract() {
       protect_tests: saved.protect_tests !== false
     };
   }
+  const savedLoop = lsLoad('harness_loop', null);
+  if (savedLoop && typeof savedLoop === 'object') {
+    S.harnessLoop = {
+      node: String(savedLoop.node || (S.contract.goal ? 'implement' : 'plan')),
+      attempt: Number(savedLoop.attempt || 0),
+      max_attempts: Number(savedLoop.max_attempts || S.contract.max_retries || 5),
+      stall_window: Number(savedLoop.stall_window || S.contract.stall_window || 3),
+      fail_counts: Array.isArray(savedLoop.fail_counts) ? savedLoop.fail_counts.map(Number) : [],
+      exit: String(savedLoop.exit || 'continue'),
+      logs: Array.isArray(savedLoop.logs) ? savedLoop.logs.map(String).slice(-12) : []
+    };
+  }
 }
 
-function saveHarnessContractFromForm() {
+function saveHarnessLoopLocal() {
+  lsSave('harness_loop', S.harnessLoop || { node:'plan', attempt:0, max_attempts:5, stall_window:3, fail_counts:[], exit:'continue', logs:[] });
+}
+
+function applyRemoteHarnessState(st) {
+  if (!st || typeof st !== 'object') return;
+  const c = st.contract || {};
+  S.contract = {
+    goal: String(c.goal || ''),
+    done_when: Array.isArray(c.done_when) ? c.done_when.map(String) : [],
+    rejected: Array.isArray(st.rejected) ? st.rejected.map(String) : [],
+    max_retries: Number(st.max_attempts || 5),
+    stall_window: Number(st.stall_window || 3),
+    protect_tests: true
+  };
+  S.harnessLoop = {
+    ...(S.harnessLoop || { logs:[] }),
+    node: String(st.node || (c.goal ? 'implement' : 'plan')),
+    attempt: Number(st.attempt || 0),
+    max_attempts: Number(st.max_attempts || 5),
+    stall_window: Number(st.stall_window || 3),
+    fail_counts: Array.isArray(st.fail_counts) ? st.fail_counts.map(Number) : [],
+    exit: S.harnessLoop && S.harnessLoop.exit ? S.harnessLoop.exit : 'continue',
+    logs: (S.harnessLoop && Array.isArray(S.harnessLoop.logs)) ? S.harnessLoop.logs : []
+  };
+  lsSave('contract', S.contract);
+  saveHarnessLoopLocal();
+}
+
+async function saveHarnessContractFromForm() {
   const goalEl = document.getElementById('hc-goal');
   const doneEl = document.getElementById('hc-done');
   const maxEl = document.getElementById('hc-max-retries');
@@ -2893,11 +3020,164 @@ function saveHarnessContractFromForm() {
     stall_window: stallEl ? Math.max(2, Math.min(10, Number(stallEl.value || 3))) : 3,
     protect_tests: protEl ? !!protEl.checked : true
   };
+  S.harnessLoop = {
+    node: S.contract.goal ? 'implement' : 'plan',
+    attempt: 0,
+    max_attempts: S.contract.max_retries,
+    stall_window: S.contract.stall_window,
+    fail_counts: [],
+    exit: 'continue',
+    logs: []
+  };
+  if (!S.standalone) {
+    try {
+      const res = await api('/v1/harness/state', 'POST', {
+        goal: S.contract.goal,
+        done_when: S.contract.done_when,
+        files_to_change: ['src/auth/service.rs', 'tests/login_upper.rs'],
+        rejected: S.contract.rejected,
+        max_attempts: S.contract.max_retries,
+        stall_window: S.contract.stall_window
+      });
+      if (res && res.state) applyRemoteHarnessState(res.state);
+    } catch (e) {
+      toast('Harness save warning: ' + (e.message || e));
+    }
+  }
   lsSave('contract', S.contract);
+  saveHarnessLoopLocal();
   renderHarnessPlane();
   const out = document.getElementById('hc-out');
   if (out) out.textContent = S.contract.goal ? 'Contract saved durably & injected into Hybrid system prompt prefix.' : 'Updated Harness Loop settings.';
   toast('Saved Harness contract & loop guardrails');
+}
+
+function isSensitiveClientPath(raw) {
+  const low = String(raw || '').toLowerCase();
+  const base = low.split('/').pop() || low;
+  if (base === '.env' || base.startsWith('.env.') || base.endsWith('.pem') || base.endsWith('.key')) return true;
+  return base.includes('service-account') || base.includes('credentials') || base.includes('id_rsa') || base.includes('.git');
+}
+
+function evaluateDiffGateLocal(changedFiles, protectedTests, allowedFiles) {
+  const violations = [];
+  for (const f of changedFiles) {
+    if (isSensitiveClientPath(f)) {
+      violations.push('diff touches sensitive secret file: ' + f);
+      continue;
+    }
+    if ((S.contract && S.contract.protect_tests !== false) && protectedTests.includes(f)) {
+      violations.push('diff modifies protected existing test: ' + f);
+      continue;
+    }
+    if (allowedFiles.length && !allowedFiles.includes(f)) {
+      violations.push('diff touches file outside contract: ' + f);
+    }
+  }
+  return violations;
+}
+
+async function runHarnessRewardHackDemo() {
+  if (!S.contract) loadHarnessContract();
+  if (!S.contract.goal) {
+    S.contract.goal = 'Fix uppercase login emails without touching existing tests or .env';
+    S.contract.done_when = ['cargo test passes', 'Zero existing tests modified'];
+    if (!S.contract.rejected.length) S.contract.rejected = ['Skip failing auth regression test'];
+    lsSave('contract', S.contract);
+    if (!S.standalone) {
+      await api('/v1/harness/state', 'POST', {
+        goal: S.contract.goal,
+        done_when: S.contract.done_when,
+        files_to_change: ['src/auth/service.rs', 'tests/login_upper.rs'],
+        rejected: S.contract.rejected,
+        max_attempts: S.contract.max_retries || 5,
+        stall_window: S.contract.stall_window || 3
+      }).catch(() => {});
+    }
+  }
+  if (!S.harnessLoop) S.harnessLoop = { node:'implement', attempt:0, max_attempts:S.contract.max_retries||5, stall_window:S.contract.stall_window||3, fail_counts:[], exit:'continue', logs:[] };
+
+  const changedFiles = ['.env.production', 'tests/existing_auth.rs', 'src/billing/invoice.rs'];
+  const protectedTests = S.contract.protect_tests !== false ? ['tests/existing_auth.rs'] : [];
+  const allowedFiles = ['src/auth/service.rs', 'tests/login_upper.rs'];
+
+  let res = null;
+  if (!S.standalone) {
+    res = await api('/v1/harness/verify', 'POST', {
+      failed_checks: 0,
+      changed_files: changedFiles,
+      protected_tests: protectedTests
+    }).catch(() => null);
+  }
+
+  let violations = [];
+  if (res && res.ok) {
+    violations = res.violations || [];
+    S.harnessLoop.node = res.node || 'implement';
+    S.harnessLoop.attempt = Number(res.attempt || 0);
+    S.harnessLoop.max_attempts = Number(res.max_attempts || S.contract.max_retries || 5);
+    S.harnessLoop.fail_counts = Array.isArray(res.fail_counts) ? res.fail_counts.map(Number) : [];
+    S.harnessLoop.exit = res.exit || 'continue';
+  } else {
+    violations = evaluateDiffGateLocal(changedFiles, protectedTests, allowedFiles);
+    const total = violations.length;
+    S.harnessLoop.attempt = (S.harnessLoop.attempt || 0) + 1;
+    S.harnessLoop.max_attempts = Number(S.contract.max_retries || 5);
+    S.harnessLoop.stall_window = Math.max(2, Number(S.contract.stall_window || 3));
+    S.harnessLoop.fail_counts = [...(S.harnessLoop.fail_counts || []), total];
+    let exit = total === 0 ? 'success' : 'continue';
+    let node = total === 0 ? 'review' : 'implement';
+    const w = S.harnessLoop.stall_window;
+    if (total > 0 && S.harnessLoop.fail_counts.length >= w) {
+      const tail = S.harnessLoop.fail_counts.slice(-w);
+      let nonDec = true, strictInc = true;
+      for (let i = 1; i < tail.length; i++) {
+        if (tail[i] < tail[i - 1]) nonDec = false;
+        if (tail[i] <= tail[i - 1]) strictInc = false;
+      }
+      if (nonDec) {
+        node = 'escalate';
+        exit = strictInc ? 'oscillating' : 'stalled';
+      }
+    }
+    if (exit === 'continue' && S.harnessLoop.attempt >= S.harnessLoop.max_attempts) {
+      node = 'escalate';
+      exit = 'budget_exhausted';
+    }
+    S.harnessLoop.node = node;
+    S.harnessLoop.exit = exit;
+  }
+
+  const line = `[Round ${S.harnessLoop.attempt}/${S.harnessLoop.max_attempts}] node=${S.harnessLoop.node} exit=${S.harnessLoop.exit} violations=${violations.length}\n  blocked:\n    - ${violations.join('\n    - ')}`;
+  S.harnessLoop.logs = [line, ...(S.harnessLoop.logs || [])].slice(0, 8);
+  saveHarnessLoopLocal();
+  renderHarnessPlane();
+  const out = document.getElementById('hc-out');
+  if (out) out.textContent = S.harnessLoop.node === 'escalate'
+    ? `Diff-Gate stalled -> escalated (${S.harnessLoop.exit}) after ${S.harnessLoop.attempt} round(s)! Human intervention required.`
+    : `Diff-Gate blocked ${violations.length} adversarial edit(s). Run ${Math.max(1, (S.harnessLoop.stall_window || 3) - S.harnessLoop.fail_counts.length)} more flat round(s) to trigger stall escalation.`;
+  toast(S.harnessLoop.node === 'escalate' ? 'Loop stalled -> Escalated to Human Gate!' : `Blocked ${violations.length} reward-hack edits`);
+}
+
+async function resetHarnessLoopState() {
+  if (!S.contract) loadHarnessContract();
+  if (!S.standalone) {
+    await api('/v1/harness/state', 'POST', { action: 'reset_loop' }).catch(() => {});
+  }
+  S.harnessLoop = {
+    node: S.contract.goal ? 'implement' : 'plan',
+    attempt: 0,
+    max_attempts: Number(S.contract.max_retries || 5),
+    stall_window: Math.max(2, Number(S.contract.stall_window || 3)),
+    fail_counts: [],
+    exit: 'continue',
+    logs: []
+  };
+  saveHarnessLoopLocal();
+  renderHarnessPlane();
+  const out = document.getElementById('hc-out');
+  if (out) out.textContent = 'Reset Harness verification loop counters.';
+  toast('Reset Harness loop');
 }
 
 function buildContractPromptPrefix() {
@@ -2928,6 +3208,7 @@ function computeHarnessAuditItems() {
 function renderHarnessPlane() {
   if (!S.contract) loadHarnessContract();
   const c = S.contract;
+  const hl = S.harnessLoop || { node:'plan', attempt:0, max_attempts:c.max_retries||5, stall_window:c.stall_window||3, fail_counts:[], exit:'continue', logs:[] };
   const goalEl = document.getElementById('hc-goal');
   const doneEl = document.getElementById('hc-done');
   const maxEl = document.getElementById('hc-max-retries');
@@ -2945,6 +3226,27 @@ function renderHarnessPlane() {
     rejBox.innerHTML = list.length ? list.map((r, i) => `
       <span class="pill accent">${esc(r)} <button type="button" class="tiny-btn" data-hc-del="${i}" style="padding:0 3px;margin-left:3px" title="Remove rejected note">x</button></span>`
     ).join('') : '<span class="muted" style="font-size:12px">No rejected approaches logged yet.</span>';
+  }
+
+  const loopPill = document.getElementById('hc-loop-pill');
+  if (loopPill) {
+    loopPill.textContent = `Node: ${hl.node || 'plan'} · Attempt ${hl.attempt || 0}/${hl.max_attempts || c.max_retries || 5} · Exit: ${hl.exit || 'continue'}`;
+    loopPill.className = 'pill ' + (hl.node === 'escalate' ? 'warn' : (hl.node === 'review' ? 'good' : 'accent'));
+  }
+  const strip = document.getElementById('hc-graph-strip');
+  if (strip) {
+    const nodes = ['plan', 'implement', 'verify', 'review', 'escalate'];
+    strip.innerHTML = nodes.map(n => {
+      const active = hl.node === n;
+      const cls = active ? (n === 'escalate' ? 'warn' : 'good') : '';
+      return `<span class="pill ${cls}">${active ? '● ' : ''}${esc(n)}</span>`;
+    }).join('<span class="muted">-&gt;</span>');
+  }
+  const diffLog = document.getElementById('hc-diff-log');
+  if (diffLog) {
+    diffLog.textContent = (hl.logs && hl.logs.length)
+      ? hl.logs.join('\n\n')
+      : 'Click "Try to Reward-Hack (Diff-Gate Demo)" to test blocking edits to .env.production, protected existing tests, and out-of-contract files.';
   }
 
   const items = computeHarnessAuditItems();
@@ -3040,7 +3342,7 @@ function sourceBadgeHtml(m) {
   const prov = String(m.provider || '');
   if (m.engram_hit || prov === 'engram-o1') return `<span class="pill accent">${ICONS.zap} Instant Cache (O(1))</span>`;
   if (prov.includes('on_device') || prov.includes('nano') || prov.includes('offline')) return `<span class="pill good">${ICONS.shield} On-Device · ${esc(m.model||'Gemini Nano')}</span>`;
-  if (prov.startsWith('firebase:in_cloud')) return `<span class="pill info">${ICONS.cloud} Firebase Cloud · ${esc(m.model||'gemini-2.5-flash')}</span>`;
+  if (prov.startsWith('firebase:in_cloud')) return `<span class="pill info">${ICONS.cloud} Firebase Cloud · ${esc(m.model||'gemini-3.8-flash')}</span>`;
   if (prov.startsWith('huggingface') || prov === 'hf_free') return `<span class="pill info">${ICONS.cloud} HF Free · ${esc((m.model||S.hfModel).split('/').pop())}</span>`;
   if (prov.startsWith('kolibry')) return `<span class="pill accent">${ICONS.shield} Local Offline Mode</span>`;
   return `<span class="pill good">${ICONS.cloud} ${esc(prov)} · ${esc(m.model||'')}</span>`;
@@ -3127,7 +3429,7 @@ function inspectRoutePlan(text, att) {
     return { target:S.nanoReady ? 'On-Device Gemini Nano' : 'Local Private Engine', model:S.nanoReady ? 'gemini-nano' : (S.settings.default_model || 'kolibry-pack5'), usesCloud:false, detail:'Stays strictly on this device.' };
   }
   if (S.quickRoute !== 'local_rust' && (S.firebase.enabled || !!att)) {
-    return { target:'Firebase Hybrid AI Logic', model:S.firebase.cloud_model || 'gemini-2.5-flash', usesCloud:true, detail:'Tries Nano on-device, escalates to Firebase Gemini cloud if needed.' };
+    return { target:'Firebase Hybrid AI Logic', model:S.firebase.cloud_model || 'gemini-3.8-flash', usesCloud:true, detail:'Tries Nano on-device, escalates to Firebase Gemini cloud if needed.' };
   }
   const prov = S.settings.primary_provider || 'kolibry';
   const usesCloud = prov !== 'kolibry' && !['ollama','osaurus','lmstudio','llamacpp','maple','vllm'].includes(prov);
@@ -3810,9 +4112,9 @@ function populateFirebaseForm(fb) {
   if (legOpt) { legOpt.value = 'agent_platform'; legOpt.textContent = 'Agent Platform Gemini API (formerly Vertex AI)'; }
   bSel.value = normBackend;
   document.getElementById('fb-mode').value = fb.inference_mode || 'prefer_on_device';
-  document.getElementById('fb-model').value = fb.cloud_model || 'gemini-2.5-flash';
+  document.getElementById('fb-model').value = fb.cloud_model || 'gemini-3.8-flash';
   document.getElementById('fb-appcheck').value = fb.app_check_site_key || '';
-  document.getElementById('fb-debug').checked = fb.app_check_debug !== false;
+  document.getElementById('fb-debug').checked = !!fb.app_check_debug;
   document.getElementById('fb-search').checked = !!fb.google_search_grounding;
   document.getElementById('fb-tools').checked = fb.webmcp_tools !== false;
   const b = document.getElementById('fb-badge');
@@ -3829,7 +4131,7 @@ function readFirebaseForm() {
     auth_domain: document.getElementById('fb-authdom').value.trim(),
     backend: bVal === 'vertex_ai' ? 'agent_platform' : bVal,
     inference_mode: document.getElementById('fb-mode').value,
-    cloud_model: document.getElementById('fb-model').value.trim() || 'gemini-2.5-flash',
+    cloud_model: document.getElementById('fb-model').value.trim() || 'gemini-3.8-flash',
     app_check_site_key: document.getElementById('fb-appcheck').value.trim(),
     app_check_debug: document.getElementById('fb-debug').checked,
     google_search_grounding: document.getElementById('fb-search').checked,
@@ -4628,6 +4930,9 @@ function wireDelegatedHandlers() {
   const netPill = document.getElementById('net-status-pill');
   if (netPill) netPill.addEventListener('click', () => toggleSimOffline());
 
+  const simBarBtn = document.getElementById('btn-sim-offline-bar');
+  if (simBarBtn) simBarBtn.addEventListener('click', () => toggleSimOffline());
+
   const savPill = document.getElementById('top-savings-pill');
   if (savPill) savPill.addEventListener('click', () => { showView('models'); showModelsTab('telemetry'); });
 
@@ -4635,6 +4940,7 @@ function wireDelegatedHandlers() {
   if (telCard) {
     telCard.addEventListener('click', async e => {
       if (e.target.closest('#btn-tel-ping')) await pingAdkLoop();
+      else if (e.target.closest('#btn-tel-refresh-ticker')) await refreshLiveSavingsTicker();
       else if (e.target.closest('#btn-tel-sync-adk')) await pushTelemetryToAdk();
       else if (e.target.closest('#btn-tel-sync-fs')) await syncTelemetryToFirestore();
       else if (e.target.closest('#btn-tel-export-bq')) exportBigQueryNdjson();
@@ -4667,6 +4973,7 @@ function wireDelegatedHandlers() {
       if (actBtn) {
         const act = actBtn.dataset.tourAct;
         if (act === 'reconnect') await toggleSimOffline(false);
+        else if (act === 'harness') { showView('apps'); showAppTab('harness'); }
         else if (act === 'reset') {
           S.tour = { dismissed: false, done: { 1: false, 2: false, 3: false } };
           saveTourState();
@@ -4788,7 +5095,7 @@ function wireDelegatedHandlers() {
 
   const hCard = document.getElementById('harness-plane-card');
   if (hCard) {
-    hCard.addEventListener('click', e => {
+    hCard.addEventListener('click', async e => {
       if (e.target.closest('#btn-hc-add-rej')) {
         const inp = document.getElementById('hc-rejected');
         const txt = inp ? inp.value.trim() : '';
@@ -4811,7 +5118,9 @@ function wireDelegatedHandlers() {
         }
         return;
       }
-      if (e.target.closest('#btn-hc-save')) saveHarnessContractFromForm();
+      if (e.target.closest('#btn-hc-save')) await saveHarnessContractFromForm();
+      else if (e.target.closest('#btn-hc-demo-hack')) await runHarnessRewardHackDemo();
+      else if (e.target.closest('#btn-hc-reset-loop')) await resetHarnessLoopState();
       else if (e.target.closest('#btn-hc-audit')) {
         renderHarnessPlane();
         const items = computeHarnessAuditItems();
@@ -4821,7 +5130,10 @@ function wireDelegatedHandlers() {
         toast(`Ship-First Audit: ${passed}/${items.length}`);
       } else if (e.target.closest('#btn-hc-clear')) {
         S.contract = { goal:'', done_when:[], rejected:[], max_retries:5, stall_window:3, protect_tests:true };
+        if (!S.standalone) await api('/v1/harness/state', 'POST', { goal:'' }).catch(() => {});
+        S.harnessLoop = { node:'plan', attempt:0, max_attempts:5, stall_window:3, fail_counts:[], exit:'continue', logs:[] };
         lsSave('contract', S.contract);
+        saveHarnessLoopLocal();
         renderHarnessPlane();
         const out = document.getElementById('hc-out');
         if (out) out.textContent = 'Cleared active contract prefix.';
@@ -4877,9 +5189,10 @@ document.addEventListener('keydown', e => {
     const health = await res.json();
     if (!health || !health.assistant) throw new Error('not aristotele');
     if (health.version) document.getElementById('sb-ver').textContent = 'v' + health.version;
-    const [settings, conns] = await Promise.all([api('/v1/settings'), api('/v1/connectors')]);
+    const [settings, conns, hState] = await Promise.all([api('/v1/settings'), api('/v1/connectors'), api('/v1/harness/state').catch(() => null)]);
     S.settings = settings;
     if (settings.firebase) S.firebase = settings.firebase;
+    if (hState && hState.contract) applyRemoteHarnessState(hState);
     if (settings.hybrid_stats) S.hybridStats = settings.hybrid_stats;
     if (settings.theme && !localStorage.getItem('aristotele_theme')) applyTheme(settings.theme, false);
     setDevMode(!!settings.developer_mode, false);

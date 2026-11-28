@@ -9,9 +9,16 @@
     },
     "default_cloud_model": {
       "defaultValue": {
-        "value": "gemini-2.5-flash"
+        "value": "gemini-3.8-flash"
       },
       "description": "Default Gemini cloud fallback model when escalating off-device",
+      "valueType": "STRING"
+    },
+    "adk_endpoint_url": {
+      "defaultValue": {
+        "value": ""
+      },
+      "description": "Optional Cloud Run or LAN URL for adk-agent-loop BigQuery telemetry & savings ticker",
       "valueType": "STRING"
     },
     "default_hf_model": {

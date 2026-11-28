@@ -245,7 +245,7 @@ mod tests {
                 session_id: Some("s1".to_string()),
                 agent_name: None,
                 provider: Some("firebase".to_string()),
-                model: Some("gemini-2.5-flash".to_string()),
+                model: Some("gemini-3.8-flash".to_string()),
                 inference_source: Some("firebase:in_cloud".to_string()),
                 latency_ms: Some(420.0),
                 status: None,

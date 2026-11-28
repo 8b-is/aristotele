@@ -192,6 +192,7 @@ fn is_csrf_protected_path(path: &str) -> bool {
         || path.starts_with("/v1/sessions")
         || path.starts_with("/v1/beliefs/")
         || path.starts_with("/v1/voice/")
+        || path.starts_with("/v1/harness/")
 }
 
 /// Dispatch an HTTP request cleanly without network sockets (shared by TCP loop & tests).
@@ -385,6 +386,9 @@ pub fn route_request(runtime: &AristoteleRuntime, req: &HttpRequest) -> HttpResp
         ("POST", "/v1/beliefs/score") => handle_beliefs_score(&req.body),
         ("GET", "/v1/voice/status") => handle_voice_status(),
         ("POST", "/v1/voice/speak") => handle_voice_speak(&req.body),
+        ("GET", "/v1/harness/state") => HttpResponse::json(200, &runtime.harness_state_json()),
+        ("POST", "/v1/harness/state") => handle_harness_state_post(runtime, &req.body),
+        ("POST", "/v1/harness/verify") => handle_harness_verify_post(runtime, &req.body),
         _ => error_json(404, "unknown endpoint"),
     };
     finalize(resp)
@@ -1742,6 +1746,82 @@ fn handle_honcho_card_pin(runtime: &AristoteleRuntime, body: &[u8]) -> HttpRespo
     }
 }
 
+fn extract_json_str_vec(obj: &JsonValue, key: &str) -> Vec<String> {
+    obj.get(key)
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| x.as_str().map(str::trim).filter(|s| !s.is_empty()))
+                .map(ToString::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn handle_harness_state_post(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    if parsed.get("action").and_then(|v| v.as_str()) == Some("reset_loop") {
+        return match runtime.reset_harness_loop() {
+            Ok(state) => HttpResponse::json(
+                200,
+                &JsonValue::obj(vec![("ok", JsonValue::Bool(true)), ("state", state)]),
+            ),
+            Err(e) => error_json(400, &e),
+        };
+    }
+
+    let goal = parsed.get("goal").and_then(|v| v.as_str()).unwrap_or("");
+    let done_when = extract_json_str_vec(&parsed, "done_when");
+    let files_to_change = extract_json_str_vec(&parsed, "files_to_change");
+    let rejected = extract_json_str_vec(&parsed, "rejected");
+    let max_attempts = parsed
+        .get("max_attempts")
+        .or_else(|| parsed.get("max_retries"))
+        .and_then(|v| v.as_u64())
+        .and_then(|n| u32::try_from(n).ok());
+    let stall_window = parsed
+        .get("stall_window")
+        .and_then(|v| v.as_u64())
+        .map(|n| n as usize);
+
+    match runtime.update_harness_contract(
+        goal,
+        done_when,
+        files_to_change,
+        rejected,
+        max_attempts,
+        stall_window,
+    ) {
+        Ok(state) => HttpResponse::json(
+            200,
+            &JsonValue::obj(vec![("ok", JsonValue::Bool(true)), ("state", state)]),
+        ),
+        Err(e) => error_json(400, &e),
+    }
+}
+
+fn handle_harness_verify_post(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let failed_checks = parsed
+        .get("failed_checks")
+        .and_then(|v| v.as_u64())
+        .and_then(|n| u32::try_from(n).ok())
+        .unwrap_or(0);
+    let changed_files = extract_json_str_vec(&parsed, "changed_files");
+    let protected_tests = extract_json_str_vec(&parsed, "protected_tests");
+
+    match runtime.verify_harness_round(failed_checks, &changed_files, &protected_tests) {
+        Ok(res) => HttpResponse::json(200, &res),
+        Err(e) => error_json(400, &e),
+    }
+}
+
 fn handle_firebase_post(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
     let parsed = match parse_body_json(body) {
         Ok(v) => v,
@@ -2463,7 +2543,7 @@ mod tests {
                 path: "/v1/firebase".to_string(),
                 query: String::new(),
                 headers: Vec::new(),
-                body: br#"{"enabled":true,"api_key":"AIzaTest","project_id":"demo-hybrid","app_id":"1:1:web:1","inference_mode":"prefer_on_device","cloud_model":"gemini-2.5-flash"}"#.to_vec(),
+                body: br#"{"enabled":true,"api_key":"AIzaTest","project_id":"demo-hybrid","app_id":"1:1:web:1","inference_mode":"prefer_on_device","cloud_model":"gemini-3.8-flash"}"#.to_vec(),
             },
         );
         assert_eq!(fb_post.status, 200);
@@ -2742,5 +2822,84 @@ mod tests {
             },
         );
         assert_eq!(no_csrf_voice.status, 403);
+    }
+
+    #[test]
+    fn harness_http_endpoints_enforce_diff_gate_and_stall_exit() {
+        let tmp = std::env::temp_dir().join(format!("aristotele_harness_http_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let cfg = RuntimeConfig::for_home_and_workspace(
+            Some(tmp.clone()),
+            std::env::current_dir().unwrap(),
+            CapabilityRung::Rung1WorkspaceRead,
+        );
+        let rt = AristoteleRuntime::open(cfg).unwrap();
+
+        let get0 = route_request(
+            &rt,
+            &HttpRequest {
+                method: "GET".to_string(),
+                path: "/v1/harness/state".to_string(),
+                query: String::new(),
+                headers: Vec::new(),
+                body: Vec::new(),
+            },
+        );
+        assert_eq!(get0.status, 200);
+        assert!(String::from_utf8_lossy(&get0.body).contains("\"node\":\"plan\""));
+
+        let post_contract = route_request(
+            &rt,
+            &HttpRequest {
+                method: "POST".to_string(),
+                path: "/v1/harness/state".to_string(),
+                query: String::new(),
+                headers: Vec::new(),
+                body: br#"{"goal":"Fix auth cleanly","done_when":["cargo test passes"],"files_to_change":["src/auth/service.rs"],"rejected":["No DB migration"],"max_attempts":5,"stall_window":3}"#.to_vec(),
+            },
+        );
+        assert_eq!(post_contract.status, 200);
+        assert!(String::from_utf8_lossy(&post_contract.body).contains("\"node\":\"implement\""));
+
+        let ctx = route_request(
+            &rt,
+            &HttpRequest {
+                method: "POST".to_string(),
+                path: "/v1/memory/context".to_string(),
+                query: String::new(),
+                headers: Vec::new(),
+                body: br#"{"query":"check context"}"#.to_vec(),
+            },
+        );
+        assert_eq!(ctx.status, 200);
+        let ctx_s = String::from_utf8_lossy(&ctx.body);
+        assert!(ctx_s.contains("[Contract Goal] Fix auth cleanly"));
+        assert!(ctx_s.contains("[Rejected Approaches - Do Not Repeat] No DB migration"));
+
+        let hack_payload = br#"{"failed_checks":0,"changed_files":[".env.production","tests/existing_auth.rs","src/billing/invoice.rs"],"protected_tests":["tests/existing_auth.rs"]}"#;
+        for round in 1..=3 {
+            let v = route_request(
+                &rt,
+                &HttpRequest {
+                    method: "POST".to_string(),
+                    path: "/v1/harness/verify".to_string(),
+                    query: String::new(),
+                    headers: Vec::new(),
+                    body: hack_payload.to_vec(),
+                },
+            );
+            assert_eq!(v.status, 200);
+            let txt = String::from_utf8_lossy(&v.body);
+            assert!(txt.contains("sensitive secret file: .env.production"));
+            assert!(txt.contains("protected existing test: tests/existing_auth.rs"));
+            assert!(txt.contains("outside contract: src/billing/invoice.rs"));
+            if round < 3 {
+                assert!(txt.contains("\"exit\":\"continue\""));
+            } else {
+                assert!(txt.contains("\"exit\":\"stalled\""));
+                assert!(txt.contains("\"node\":\"escalate\""));
+            }
+        }
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

@@ -12,6 +12,9 @@ import { ReCaptchaEnterpriseProvider, initializeAppCheck } from "firebase/app-ch
 export const VAPID_PUBLIC_KEY =
   "BJR1a-JKtcQ2rIKdATxtNaLUvQuhBQHP0rzFxIfscsxK-47FMDOteVBzNpMFJ9xxDABsOGVoT-AoyEVY2OcSTeM";
 
+export const APP_CHECK_SITE_KEY =
+  "6LfNzzYuAAAAALtPp5Y_3dQv-KrID2oykF3Q60B4";
+
 export const FIREBASE_CONFIGS = {
   production: {
     apiKey: "AIzaSyAdIq9cpZy7FrqQe3R6pU8HNI076D1jJSk",
@@ -52,7 +55,7 @@ export function initFirebaseBackend({
   environment,
   firebaseConfig,
   useEmulators,
-  appCheckSiteKey = "",
+  appCheckSiteKey = APP_CHECK_SITE_KEY,
 } = {}) {
   const env = resolveEnvironment(environment);
   const cfg = firebaseConfig || FIREBASE_CONFIGS[env];

@@ -78,7 +78,7 @@ impl ProviderKind {
 
     pub const fn default_model(self) -> &'static str {
         match self {
-            Self::Gemini => "gemini-2.5-flash",
+            Self::Gemini => "gemini-3.8-flash",
             Self::HuggingFace => "Qwen/Qwen2.5-Coder-32B-Instruct",
             Self::OpenAI => "gpt-5-mini",
             Self::Anthropic => "claude-sonnet-4-5",

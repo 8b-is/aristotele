@@ -179,6 +179,43 @@ pub struct HarnessState {
 }
 
 impl HarnessState {
+    pub fn idle() -> Self {
+        Self {
+            task_id: "default".to_string(),
+            node: GraphNode::Plan,
+            attempt: 0,
+            max_attempts: 5,
+            stall_window: 3,
+            fail_counts: Vec::new(),
+            decisions: Vec::new(),
+            rejected: Vec::new(),
+            contract: TaskContract {
+                goal: String::new(),
+                constraints: Vec::new(),
+                files_to_change: Vec::new(),
+                test_first: None,
+                done_when: Vec::new(),
+            },
+        }
+    }
+
+    pub fn prompt_prefix(&self) -> String {
+        if self.contract.goal.trim().is_empty() {
+            return String::new();
+        }
+        let mut parts = vec![format!("[Contract Goal] {}", self.contract.goal.trim())];
+        if !self.contract.done_when.is_empty() {
+            parts.push(format!("[Done When] {}", self.contract.done_when.join(" | ")));
+        }
+        if !self.rejected.is_empty() {
+            parts.push(format!(
+                "[Rejected Approaches - Do Not Repeat] {}",
+                self.rejected.join(" | ")
+            ));
+        }
+        parts.join(" ")
+    }
+
     pub fn new(task_id: impl Into<String>, contract: TaskContract) -> Result<Self, String> {
         contract.validate()?;
         Ok(Self {

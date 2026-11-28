@@ -22,7 +22,7 @@ import {
   initializeAppCheck,
 } from "firebase/app-check";
 
-export const DEFAULT_CLOUD_MODEL = "gemini-2.5-flash";
+export const DEFAULT_CLOUD_MODEL = "gemini-3.8-flash";
 
 export const ROUTE_MODES = {
   prefer_on_device: InferenceMode.PREFER_ON_DEVICE,

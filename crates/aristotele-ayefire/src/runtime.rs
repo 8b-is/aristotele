@@ -1,5 +1,6 @@
 //! Thread-safe sovereign Aristotele runtime uniting BeeHive, SPHIST/1 WAL, Engram, Kolibry, and Tools.
 
+use crate::harness::{GraphNode, HarnessState, TaskContract};
 use crate::json::JsonValue;
 use crate::mcp::McpStdioClient;
 use crate::memory::{
@@ -223,6 +224,8 @@ struct RuntimeState {
     sessions: SessionStore,
     firebase: FirebaseHybridConfig,
     hybrid_stats: HybridTelemetry,
+    harness: HarnessState,
+    harness_path: Option<PathBuf>,
     theme: String,
     developer_mode: bool,
     episode_seq: u64,
@@ -393,6 +396,12 @@ impl AristoteleRuntime {
             policy,
         };
 
+        let harness_path = cfg.home_dir.as_ref().map(|hd| hd.join("harness.json"));
+        let harness = harness_path
+            .as_ref()
+            .and_then(|p| HarnessState::load_from_file(p).ok())
+            .unwrap_or_else(HarnessState::idle);
+
         let csrf_bytes = os_random_32(b"csrf_token");
         let csrf_token = hex_encode(&csrf_bytes);
 
@@ -413,6 +422,8 @@ impl AristoteleRuntime {
                 sessions,
                 firebase,
                 hybrid_stats: HybridTelemetry::default(),
+                harness,
+                harness_path,
                 theme,
                 developer_mode,
                 episode_seq: 0,
@@ -543,13 +554,21 @@ impl AristoteleRuntime {
                 ("response", JsonValue::Str(r.response)),
             ])
         });
-        let system_prompt = build_unified_memory_context(
+        let mut system_prompt = build_unified_memory_context(
             &guard.honcho,
             &guard.palace,
             guard.tools.memory.as_ref(),
             query,
             2400,
         );
+        let contract_prefix = guard.harness.prompt_prefix();
+        if !contract_prefix.is_empty() {
+            system_prompt = if system_prompt.is_empty() {
+                contract_prefix
+            } else {
+                format!("{contract_prefix}\n\n{system_prompt}")
+            };
+        }
         let history = session_id
             .map(|sid| guard.sessions.recent_history(sid, 12))
             .unwrap_or_default();
@@ -568,7 +587,127 @@ impl AristoteleRuntime {
             ("history", JsonValue::Arr(history_json)),
             ("firebase", guard.firebase.to_json()),
             ("hybrid_stats", guard.hybrid_stats.to_json()),
+            ("harness", guard.harness.to_json_value()),
         ])
+    }
+
+    fn persist_harness_locked(guard: &RuntimeState) -> Result<(), String> {
+        if let Some(ref p) = guard.harness_path {
+            guard.harness.save_to_file(p)?;
+        }
+        Ok(())
+    }
+
+    pub fn harness_state_json(&self) -> JsonValue {
+        let guard = self.state.lock().unwrap();
+        guard.harness.to_json_value()
+    }
+
+    pub fn update_harness_contract(
+        &self,
+        goal: &str,
+        done_when: Vec<String>,
+        files_to_change: Vec<String>,
+        rejected: Vec<String>,
+        max_attempts: Option<u32>,
+        stall_window: Option<usize>,
+    ) -> Result<JsonValue, String> {
+        let mut guard = self.state.lock().unwrap();
+        let trimmed_goal = goal.trim().to_string();
+        if trimmed_goal.is_empty() {
+            let max_a = max_attempts.unwrap_or(guard.harness.max_attempts).clamp(1, 20);
+            let stall_w = stall_window.unwrap_or(guard.harness.stall_window).clamp(2, 10);
+            guard.harness = HarnessState::idle();
+            guard.harness.max_attempts = max_a;
+            guard.harness.stall_window = stall_w;
+            Self::persist_harness_locked(&guard)?;
+            return Ok(guard.harness.to_json_value());
+        }
+
+        let contract = TaskContract {
+            goal: trimmed_goal.clone(),
+            constraints: guard.harness.contract.constraints.clone(),
+            files_to_change,
+            test_first: guard.harness.contract.test_first.clone(),
+            done_when,
+        };
+        contract.validate()?;
+
+        let goal_changed = guard.harness.contract.goal != trimmed_goal;
+        guard.harness.contract = contract;
+        guard.harness.rejected.clear();
+        for r in rejected {
+            guard.harness.add_rejected(r);
+        }
+        if let Some(m) = max_attempts {
+            guard.harness.max_attempts = m.clamp(1, 20);
+        }
+        if let Some(w) = stall_window {
+            guard.harness.stall_window = w.clamp(2, 10);
+        }
+        if goal_changed || guard.harness.node == GraphNode::Plan {
+            guard.harness.attempt = 0;
+            guard.harness.fail_counts.clear();
+            guard.harness.node = GraphNode::Implement;
+        }
+        Self::persist_harness_locked(&guard)?;
+        Ok(guard.harness.to_json_value())
+    }
+
+    pub fn reset_harness_loop(&self) -> Result<JsonValue, String> {
+        let mut guard = self.state.lock().unwrap();
+        guard.harness.attempt = 0;
+        guard.harness.fail_counts.clear();
+        guard.harness.node = if guard.harness.contract.goal.trim().is_empty() {
+            GraphNode::Plan
+        } else {
+            GraphNode::Implement
+        };
+        Self::persist_harness_locked(&guard)?;
+        Ok(guard.harness.to_json_value())
+    }
+
+    pub fn verify_harness_round(
+        &self,
+        failed_checks: u32,
+        changed_files: &[String],
+        protected_tests: &[String],
+    ) -> Result<JsonValue, String> {
+        let mut guard = self.state.lock().unwrap();
+        let (exit, violations) =
+            guard
+                .harness
+                .record_verify_round(failed_checks, changed_files, protected_tests);
+        Self::persist_harness_locked(&guard)?;
+        Ok(JsonValue::obj(vec![
+            ("ok", JsonValue::Bool(true)),
+            ("exit", JsonValue::Str(exit.as_str().to_string())),
+            (
+                "node",
+                JsonValue::Str(guard.harness.node.as_str().to_string()),
+            ),
+            ("attempt", JsonValue::Int(i64::from(guard.harness.attempt))),
+            (
+                "max_attempts",
+                JsonValue::Int(i64::from(guard.harness.max_attempts)),
+            ),
+            (
+                "fail_counts",
+                JsonValue::Arr(
+                    guard
+                        .harness
+                        .fail_counts
+                        .iter()
+                        .map(|n| JsonValue::Int(i64::from(*n)))
+                        .collect(),
+                ),
+            ),
+            (
+                "violations",
+                JsonValue::Arr(violations.into_iter().map(JsonValue::Str).collect()),
+            ),
+            ("state", guard.harness.to_json_value()),
+        ]))
     }
 
     /// Record a completed browser hybrid turn (`firebase:on_device`, `firebase:in_cloud`, `chrome:gemini-nano`)

@@ -34,6 +34,7 @@ fn allowed_cors_origin(origin: Option<&str>) -> Option<&str> {
         o,
         "https://ailogic-74fae.web.app"
             | "https://ailogic-74fae.firebaseapp.com"
+            | "https://aristotele.vaked.dev"
             | "https://8b-is.github.io"
     ) {
         return Some(o);

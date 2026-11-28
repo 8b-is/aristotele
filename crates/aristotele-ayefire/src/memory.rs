@@ -111,9 +111,9 @@ impl Default for FirebaseHybridConfig {
             app_id: String::new(),
             backend: "google_ai".to_string(),
             inference_mode: "prefer_on_device".to_string(),
-            cloud_model: "gemini-2.5-flash".to_string(),
+            cloud_model: "gemini-3.8-flash".to_string(),
             app_check_site_key: String::new(),
-            app_check_debug: true,
+            app_check_debug: false,
             google_search_grounding: false,
             webmcp_tools: true,
         }

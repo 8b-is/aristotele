@@ -392,6 +392,91 @@ async function runSuite() {
       return `chat=${chatOverflow.scrollW}/${chatOverflow.innerW}px, models=${modelsOverflow.scrollW}/${modelsOverflow.innerW}px`;
     });
 
+    await cdp.setViewport(1440, 900, false);
+
+    await check("11. Simulate Offline Toggle & Queue Auto-Flush (Tiebreaker A)", async () => {
+      await cdp.click('[data-view="chat"]');
+      await cdp.evalJs(`(() => {
+        const sel = document.getElementById('hitl-mode');
+        if (sel) { sel.value = 'auto'; sel.dispatchEvent(new Event('change')); }
+      })()`);
+      await cdp.click("#btn-sim-offline-bar");
+      await cdp.waitFor(
+        "(document.getElementById('net-status-pill')?.textContent || '').includes('Sim Offline')",
+        5_000,
+        "Sim Offline badge active",
+      );
+      const beforeCount = await cdp.evalJs("document.querySelectorAll('.msg-wrap.assistant').length");
+      await cdp.evalJs(`(() => {
+        const inp = document.getElementById('chat-input');
+        inp.value = 'Offline continuity probe from E2E Check 11';
+      })()`);
+      await cdp.click('button[aria-label="Send Message"]');
+      await cdp.waitFor(
+        `document.querySelectorAll('.msg-wrap.assistant').length > ${beforeCount} && (document.getElementById('net-status-pill')?.textContent || '').includes('queued')`,
+        15_000,
+        "Offline turn queued cleanly",
+      );
+      await cdp.click("#btn-sim-offline-bar");
+      await cdp.waitFor(
+        "(document.getElementById('net-status-pill')?.textContent || '').includes('Online · Hybrid Ready')",
+        8_000,
+        "Queue auto-flushed back to Online",
+      );
+      return await cdp.evalJs("document.getElementById('net-status-pill')?.textContent?.trim()");
+    });
+
+    await check("12. Live Savings Ticker & BigQuery Telemetry (Tiebreaker B)", async () => {
+      const topPill = await cdp.evalJs("document.getElementById('top-savings-pill')?.textContent?.trim() || ''");
+      if (!topPill.includes("$") || !topPill.includes("% local")) {
+        throw new Error(`Unexpected top savings pill format: ${topPill}`);
+      }
+      await cdp.click("#top-savings-pill");
+      await cdp.waitFor(
+        "document.getElementById('mod-telemetry')?.classList.contains('active') && (document.getElementById('bq-live-ticker')?.textContent || '').includes('ailogic-74fae')",
+        5_000,
+        "Live BigQuery ticker rendered",
+      );
+      return `${topPill} | ${(await cdp.evalJs("document.getElementById('bq-ticker-text')?.textContent?.trim() || ''")).slice(0, 80)}`;
+    });
+
+    await check("13. Harness & Loop \"Try to Reward-Hack\" Diff-Gate Demo (Tiebreaker C)", async () => {
+      await cdp.click('[data-view="apps"]');
+      await cdp.click('[data-apptab="harness"]');
+      await cdp.waitFor("document.getElementById('app-harness')?.classList.contains('active')", 5_000, "Harness tab active");
+      await cdp.evalJs(`(() => {
+        const g = document.getElementById('hc-goal');
+        const d = document.getElementById('hc-done');
+        if (g) g.value = 'Fix auth uppercase normalization without touching existing tests or .env';
+        if (d) d.value = 'cargo test passes\\nZero existing tests modified';
+      })()`);
+      await cdp.click("#btn-hc-save");
+      await cdp.waitFor(
+        "(document.getElementById('hc-loop-pill')?.textContent || '').includes('implement')",
+        5_000,
+        "Harness contract saved",
+      );
+      for (let i = 1; i <= 3; i++) {
+        await cdp.click("#btn-hc-demo-hack");
+        await cdp.waitFor(
+          `(document.getElementById('hc-loop-pill')?.textContent || '').includes('Attempt ${i}/')`,
+          5_000,
+          `Diff-Gate round ${i}`,
+        );
+      }
+      const res = await cdp.evalJs(`({
+        pill: document.getElementById('hc-loop-pill')?.textContent?.trim() || '',
+        log: document.getElementById('hc-diff-log')?.textContent || '',
+        score: document.getElementById('harness-score-pill')?.textContent?.trim() || ''
+      })`);
+      if (!res.log.includes(".env.production")) throw new Error("Missing .env.production block in #hc-diff-log");
+      if (!res.log.includes("protected existing test")) throw new Error("Missing protected test block in #hc-diff-log");
+      if (!res.pill.includes("escalate") || !res.pill.includes("stalled")) {
+        throw new Error(`Expected escalate/stalled state after 3 flat rounds, got: ${res.pill}`);
+      }
+      return `${res.pill} | ${res.score}`;
+    });
+
     const passed = results.filter((r) => r.pass).length;
     console.log(
       JSON.stringify(
