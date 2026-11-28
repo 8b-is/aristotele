@@ -1,19 +1,19 @@
-//! Immutable 1.58-bit `ospop` `pack5` diff capsules and Hermes `SKILL.md` synthesis.
+//! Witnessed `1.60-bpw` base-243 `ospop` `pack5` (`5` trits/byte) diff capsules and Markdown export.
 
 use aristotele_spherepop::{
-    BeehiveLitanyFrame64, SpherepopOp, WORKER_SPARSE, verify_litany_wire_64b,
+    AuditFrame64, GEN_DIRECT, SpherepopOp, WORKER_SPARSE, blake3_hash, verify_audit_frame_64b,
 };
 
-/// 8-byte binary header magic for 1.58-bit `ospop` `pack5` capsule blobs.
+/// 8-byte binary header magic for `1.60-bpw` `ospop` `pack5` capsule blobs.
 pub const OSPOP_CAPSULE_MAGIC: [u8; 8] = *b"OSPOP1\0\0";
 
 /// Total header bytes (`8` magic + `64` frame + `12` shape/scale).
 pub const OSPOP_CAPSULE_HEADER_BYTES: usize = 84;
 
-/// Decoded header of an immutable `OSPOP1` 1.58-bit capsule.
+/// Decoded header of a `OSPOP1` `pack5` capsule.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct CapsuleHeader {
-    pub frame: BeehiveLitanyFrame64,
+    pub frame: AuditFrame64,
     pub rows: u32,
     pub cols: u32,
     pub scale_q16: i32,
@@ -26,11 +26,13 @@ pub enum CapsuleError {
     BadMagic,
     InvalidFrame,
     InvalidWitnessSeal,
+    /// Rejected because `frame.origin_gen != 0` provenance filter requires direct execution.
     NonOriginist { origin_gen: u8 },
     PayloadLengthMismatch { expected: usize, got: usize },
+    PayloadDigestMismatch,
 }
 
-/// Verify an immutable 1.58-bit `ospop` `pack5` capsule (`#![no_std]`, zero alloc).
+/// Verify an `OSPOP1` `pack5` capsule header MAC, `origin_gen == 0` provenance, length, and payload digest (`#![no_std]`).
 pub fn verify_ospop_capsule(key: &[u8; 32], bytes: &[u8]) -> Result<CapsuleHeader, CapsuleError> {
     if bytes.len() < OSPOP_CAPSULE_HEADER_BYTES {
         return Err(CapsuleError::TooShort);
@@ -40,11 +42,11 @@ pub fn verify_ospop_capsule(key: &[u8; 32], bytes: &[u8]) -> Result<CapsuleHeade
     }
     let mut frame_buf = [0u8; 64];
     frame_buf.copy_from_slice(&bytes[8..72]);
-    let frame = BeehiveLitanyFrame64::from_le_bytes(&frame_buf).ok_or(CapsuleError::InvalidFrame)?;
-    if !verify_litany_wire_64b(key, &frame) {
+    let frame = AuditFrame64::from_le_bytes(&frame_buf).ok_or(CapsuleError::InvalidFrame)?;
+    if !verify_audit_frame_64b(key, &frame) {
         return Err(CapsuleError::InvalidWitnessSeal);
     }
-    if frame.origin_gen != 0 {
+    if frame.origin_gen != GEN_DIRECT {
         return Err(CapsuleError::NonOriginist {
             origin_gen: frame.origin_gen,
         });
@@ -62,6 +64,20 @@ pub fn verify_ospop_capsule(key: &[u8; 32], bytes: &[u8]) -> Result<CapsuleHeade
             got: actual,
         });
     }
+    let payload_digest = blake3_hash(&bytes[OSPOP_CAPSULE_HEADER_BYTES..]);
+    let actual_fold = u64::from_le_bytes([
+        payload_digest[0],
+        payload_digest[1],
+        payload_digest[2],
+        payload_digest[3],
+        payload_digest[4],
+        payload_digest[5],
+        payload_digest[6],
+        payload_digest[7],
+    ]);
+    if actual_fold != frame.bfp64_fold {
+        return Err(CapsuleError::PayloadDigestMismatch);
+    }
     let _ = SpherepopOp::Collapse;
     let _ = WORKER_SPARSE;
 
@@ -78,7 +94,8 @@ mod host_impl {
     use super::{OSPOP_CAPSULE_HEADER_BYTES, OSPOP_CAPSULE_MAGIC};
     use crate::kompress::CompactedTrace;
     use aristotele_spherepop::{
-        FrameParams, SpherepopOp, WORKER_ENGRAM, WORKER_SPARSE, blake3_hash, seal_litany_wire_64b,
+        FrameParams, GEN_DIRECT, SpherepopOp, WORKER_ENGRAM, WORKER_SPARSE, blake3_hash,
+        seal_audit_frame_64b,
     };
     use kolibry_core::{Trit, ospop_pack5_row};
     use std::fs;
@@ -114,14 +131,14 @@ mod host_impl {
         let bfp64_fold = u64::from_le_bytes([
             digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7],
         ]);
-        let frame = seal_litany_wire_64b(
+        let frame = seal_audit_frame_64b(
             key,
             FrameParams {
                 op: SpherepopOp::Collapse,
                 worker_mask: WORKER_ENGRAM | WORKER_SPARSE,
-                origin_gen: 0,
+                origin_gen: GEN_DIRECT,
                 toss_freedom: 1,
-                scale_q16: scale_q16.clamp(i16::MIN as i32, i16::MAX as i32) as i16,
+                scale_q8: (scale_q16 >> 8).clamp(i16::MIN as i32, i16::MAX as i32) as i16,
                 bfp64_fold,
                 parent_sphist,
             },
@@ -137,7 +154,7 @@ mod host_impl {
         Ok(out)
     }
 
-    /// Synthesize a Hermes-compatible `SKILL.md` markdown card from an Originist compacted trace.
+    /// Synthesize a Hermes-compatible `SKILL.md` markdown card from a `gen=0` compacted trace.
     pub fn synthesize_skill_md(
         skill_name: &str,
         description: &str,
@@ -160,11 +177,11 @@ raw_digest: {raw_hex}\n\
 compacted_digest: {comp_hex}\n\
 ---\n\n\
 # {skill_name}\n\n\
-Synthesized by **Aristotele HIVE-RL** under `Originist` (`g = 0`) + `Archivist` asymmetric compaction.\n\n\
-- **Compression:** `{}` -> `{}` bytes ({keep_pct:.1}% kept; `T_crit` recall {recall_pct:.1}%)\n\
+Exported by **Aristotele** from `origin_gen = 0` compacted execution logs (lossy heuristic compaction; review before reuse).\n\n\
+- **Compression:** `{}` -> `{}` bytes ({keep_pct:.1}% kept; heuristic token recall {recall_pct:.1}%)\n\
 - **Exit Code:** `{}`\n\
-- **Witness Seal (`0x62`):** `{seal_hex}`\n\n\
-## Verified Compacted Procedure\n\n\
+- **Audit Seal (`0x62`):** `{seal_hex}`\n\n\
+## Compacted Procedure Log\n\n\
 ```text\n\
 {}\
 ```\n",
@@ -175,7 +192,7 @@ Synthesized by **Aristotele HIVE-RL** under `Originist` (`g = 0`) + `Archivist` 
         )
     }
 
-    /// Export a complete HIVE-RL bundle (`SKILL.md` + `<skill>.ospop` 1.58-bit capsule).
+    /// Export a trace bundle (`SKILL.md`, `trajectories.jsonl`, and `<skill>.ospop` `1.60-bpw` `pack5` capsule).
     pub fn export_hive_rl_bundle(
         out_dir: &Path,
         key: &[u8; 32],
@@ -204,7 +221,7 @@ Synthesized by **Aristotele HIVE-RL** under `Originist` (`g = 0`) + `Archivist` 
 
         let skill_md = synthesize_skill_md(
             skill_name,
-            "Originist g=0 verified BeeHive workflow compiled for O(1) Engram replay.",
+            "Direct execution (`origin_gen = 0`) compacted workflow log.",
             trace,
             &parent_sphist,
         );
@@ -288,6 +305,15 @@ mod tests {
             export_hive_rl_bundle(&tmp, &key, "beehive-probe", &compacted, [0x11u8; 24]).unwrap();
         let cap_bytes = std::fs::read(&cap_p).unwrap();
         assert!(verify_ospop_capsule(&key, &cap_bytes).is_ok());
+
+        // Mutating any payload byte must be caught via PayloadDigestMismatch.
+        let mut tampered_payload = cap_bytes.clone();
+        tampered_payload[OSPOP_CAPSULE_HEADER_BYTES] ^= 0xFF;
+        assert_eq!(
+            verify_ospop_capsule(&key, &tampered_payload),
+            Err(CapsuleError::PayloadDigestMismatch)
+        );
+
         let skill_txt = std::fs::read_to_string(&skill_p).unwrap();
         assert!(skill_txt.contains("origin_gen: 0"));
         let _ = std::fs::remove_dir_all(&tmp);

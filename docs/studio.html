@@ -216,7 +216,7 @@ pre.code{background:var(--bg);border:1px solid var(--line);border-radius:10px;pa
     <div class="sb-top">
       <div class="brand-row">
         <div class="brand"><span class="logo-mark">0x62</span><span>Aristotele</span></div>
-        <span class="pill" id="sb-ver">v0.7.0</span>
+        <span class="pill" id="sb-ver">v0.7.1</span>
       </div>
       <button class="new-chat-btn" onclick="createNewChat()"><span id="ic-plus"></span><span>New Chat</span></button>
       <div class="sb-search-wrap">
@@ -968,7 +968,7 @@ function standaloneApi(path, method, body) {
     { id:'lan_node_doctor', name:'LAN / Offline Node Doctor', category:'infra', summary:'Diagnose Ollama (:11434), vLLM (:8000), llama.cpp Maple (:8080), or air-gapped local setups.', prompt_template:'Help me configure and verify an offline or LAN inference endpoint (Ollama, llama.cpp Maple 20B-A1B, or MLX-QUANT) with zero cloud dependency.' },
     { id:'webmcp_bridge', name:'WebMCP + Google Grounding', category:'hybrid', summary:'Invoke browser WebMCP tools or verify answers with Gemini Google Search Grounding.', prompt_template:'Use the local hardware probe WebMCP tool and summarize my runtime capabilities cleanly.' }
   ], custom: [] };
-  if (path === '/.well-known/mcp.json') return { protocolVersion:'2025-03-26', serverInfo:{ name:'aristotele-studio', version:'0.7.0' }, capabilities:{ tools:{}, resources:{} } };
+  if (path === '/.well-known/mcp.json') return { protocolVersion:'2025-03-26', serverInfo:{ name:'aristotele-studio', version:'0.7.1' }, capabilities:{ tools:{}, resources:{} } };
   if (path === '/v1/providers') return { providers:[{id:'kolibry',name:'Browser Standalone / Gemini Nano',dialect:'on-device',base_url:'local://',default_model:'gemini-nano',requires_network:false,available:S.nanoReady,detail:'Configure Firebase Hybrid above or launch `aristotele app` for all 23 native providers'}] };
   if (path === '/v1/connectors') return { connectors:[] };
   return {};
@@ -1956,7 +1956,7 @@ const WEBMCP_REGISTRY = [
 ];
 
 window.AristoteleWebMCP = {
-  version: '0.7.0',
+  version: '0.7.1',
   list: () => WEBMCP_REGISTRY.map(t => ({ name: t.name, description: t.description, parameters: t.parameters })),
   declarations: () => WEBMCP_REGISTRY.map(t => ({ name: t.name, description: t.description, parameters: t.parameters })),
   call: async (name, args) => {

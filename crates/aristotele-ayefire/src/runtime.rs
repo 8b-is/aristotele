@@ -19,7 +19,7 @@ use aristotele_beehive::{
 use aristotele_engine::KolibryEngine;
 use aristotele_hiverl::{TraceEpisode, compact_episode};
 use aristotele_spherepop::{
-    BeehiveLitanyFrame64, CapabilityRung, CapabilityToken, ReplaySummary, SphistError, SphistRecord,
+    AuditFrame64, CapabilityRung, CapabilityToken, ReplaySummary, SphistError, SphistRecord,
     WORKER_ENGRAM, WORKER_GEMMA, WORKER_LATENT, WORKER_LL, WORKER_SPARSE, blake3_hash,
     mint_capability,
     wal::SphistWal,
@@ -159,7 +159,7 @@ pub struct ChatTurnResult {
     pub engram_hit: bool,
     pub worker_mask: u8,
     pub winning_band: &'static str,
-    pub frame: BeehiveLitanyFrame64,
+    pub frame: AuditFrame64,
     pub audit_head: [u8; 24],
     pub world_state_hash: [u8; 24],
     pub latency_us: u64,
@@ -1433,6 +1433,17 @@ impl AristoteleRuntime {
         persist_emitted(&mut guard, &outcome, name.as_bytes(), name.as_bytes())?;
 
         match outcome.status {
+            DeliberationStatus::NoAdmissibleCandidate { reason } => {
+                let msg = format!("REFUSE tool '{name}': {reason}");
+                Ok(ToolCallResult {
+                    allowed: false,
+                    refused_reason: Some(msg.clone()),
+                    output: msg,
+                    witness_seal: outcome.final_frame.witness_seal,
+                    audit_head: outcome.audit_head,
+                    world_state_hash: outcome.world_state_hash,
+                })
+            }
             DeliberationStatus::Refused(refusal) => {
                 let reason = format!(
                     "REFUSE tool '{name}': {} (required={}, granted={})",
@@ -1589,6 +1600,7 @@ fn persist_emitted(
                 aristotele_spherepop::SpherepopOp::Bind => bind_bytes,
                 aristotele_spherepop::SpherepopOp::Refuse => match outcome.status {
                     DeliberationStatus::Refused(r) => r.reason_str().as_bytes(),
+                    DeliberationStatus::NoAdmissibleCandidate { reason } => reason.as_bytes(),
                     _ => b"refused",
                 },
                 _ => prompt_bytes,
@@ -1681,6 +1693,10 @@ fn run_chat_core(
     persist_emitted(guard, &outcome, prompt.as_bytes(), b"chat")?;
 
     let (reply, provider_used) = match outcome.status {
+        DeliberationStatus::NoAdmissibleCandidate { reason } => (
+            format!("No candidate action was selected ({reason})."),
+            "refused".to_string(),
+        ),
         DeliberationStatus::Refused(reason) => (
             format!(
                 "I stopped that action for your safety ({}). You can adjust permissions anytime in **Settings -> Safety**.",

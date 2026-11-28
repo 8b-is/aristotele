@@ -13,8 +13,8 @@ use aristotele_hiverl::{
     TraceEpisode, compact_episode, export_hive_rl_bundle, verify_ospop_capsule,
 };
 use aristotele_spherepop::{
-    CapabilityRung, FrameParams, SpherepopOp, SphistError, WORKER_ENGRAM, WORKER_LATENT,
-    blake3_hash, mint_capability, seal_litany_wire_64b, verify_litany_wire_64b,
+    CapabilityRung, FrameParams, GEN_DIRECT, SpherepopOp, SphistError, WORKER_ENGRAM, WORKER_LATENT,
+    blake3_hash, mint_capability, seal_audit_frame_64b, verify_audit_frame_64b,
 };
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
@@ -423,26 +423,26 @@ fn cmd_verify() -> Result<(), String> {
     println!("[ok] BLAKE3-256 reference vector verified");
 
     let key = [0x62u8; 32];
-    let mut frame = seal_litany_wire_64b(
+    let mut frame = seal_audit_frame_64b(
         &key,
         FrameParams {
             op: SpherepopOp::Collapse,
             worker_mask: WORKER_LATENT | WORKER_ENGRAM,
-            origin_gen: 0,
+            origin_gen: GEN_DIRECT,
             toss_freedom: 1,
-            scale_q16: 256,
+            scale_q8: 256,
             bfp64_fold: 0xDEAD_BEEF,
             parent_sphist: [0u8; 24],
         },
     );
-    if !verify_litany_wire_64b(&key, &frame) {
+    if !verify_audit_frame_64b(&key, &frame) {
         return Err("0x62 frame verification failed".to_string());
     }
     frame.gate_magic = 0x00;
-    if verify_litany_wire_64b(&key, &frame) {
+    if verify_audit_frame_64b(&key, &frame) {
         return Err("tampered 0x62 frame accepted unexpectedly".to_string());
     }
-    println!("[ok] 0x62 BeehiveLitanyFrame64 (64-byte) + MAC tamper rejection verified");
+    println!("[ok] 0x62 AuditFrame64 (64-byte) + MAC tamper rejection verified");
 
     let mut coord = BeeHiveCoordinator::<16>::new();
     let tok = mint_capability(&key, 1, CapabilityRung::Rung1WorkspaceRead, b"*", 0);
@@ -460,7 +460,7 @@ fn cmd_verify() -> Result<(), String> {
         },
     );
     if !matches!(ok.status, DeliberationStatus::Collapsed) || ok.toss_steps_run != 9 {
-        return Err("F_TOSS 9-step deliberation failed to collapse at step 9".to_string());
+        return Err("F_TOSS 9-step schedule failed at step 9".to_string());
     }
     let world_before = coord.ledger().world_state_hash();
     let ref_out = coord.deliberate(
@@ -481,7 +481,26 @@ fn cmd_verify() -> Result<(), String> {
     {
         return Err("SPHIST/1 REFUSE invariant failed".to_string());
     }
-    println!("[ok] F_TOSS [8,7,6,5,4,4,3,2,1] + REFUSE world-state invariance verified");
+    let empty_out = coord.deliberate(
+        &key,
+        &DeliberationRequest {
+            prompt: "   ",
+            required_rung: CapabilityRung::Rung2ToolExec,
+            scope: b"run_command",
+            token: &tok,
+            now_epoch_s: 102,
+            timestamp_ms: 102,
+            has_coop_llm: false,
+            external_engram_hit: false,
+        },
+    );
+    if !matches!(empty_out.status, DeliberationStatus::NoAdmissibleCandidate { .. })
+        || empty_out.final_frame.toss_freedom != 0
+        || coord.ledger().world_state_hash() != world_before
+    {
+        return Err("F_TOSS universal refusal invariant failed".to_string());
+    }
+    println!("[ok] Heuristic F_TOSS [8..1] + universal refusal (freedom=0) + REFUSE state hash invariant verified");
 
     let probe = KolibryEngine::eval_ternary_pack5_probe(128, 512, 0x2026_0062)?;
     println!(
@@ -519,14 +538,14 @@ fn cmd_bench() -> Result<(), String> {
     let t0 = Instant::now();
     let mut fold = 0x1234_5678_9ABC_DEF0u64;
     for i in 0..n_seals {
-        let f = seal_litany_wire_64b(
+        let f = seal_audit_frame_64b(
             &key,
             FrameParams {
                 op: SpherepopOp::Collapse,
                 worker_mask: WORKER_LATENT | WORKER_ENGRAM,
-                origin_gen: 0,
+                origin_gen: GEN_DIRECT,
                 toss_freedom: 1,
-                scale_q16: 64,
+                scale_q8: 64,
                 bfp64_fold: fold.wrapping_add(i as u64),
                 parent_sphist: [0u8; 24],
             },
@@ -868,6 +887,7 @@ fn cmd_mcp_call(opts: CliOptions) -> Result<(), String> {
             let payload = match rec.frame.op {
                 SpherepopOp::Refuse => match delib.status {
                     DeliberationStatus::Refused(r) => r.reason_str().as_bytes(),
+                    DeliberationStatus::NoAdmissibleCandidate { reason } => reason.as_bytes(),
                     _ => b"refused",
                 },
                 _ => tool.as_bytes(),
@@ -877,11 +897,20 @@ fn cmd_mcp_call(opts: CliOptions) -> Result<(), String> {
         }
     }
 
-    if let DeliberationStatus::Refused(refusal) = delib.status {
-        return Err(format!(
-            "REFUSE external MCP tool '{tool}': {} (pass --rung 2 or --rung 3 to authorize)",
-            refusal.reason_str()
-        ));
+    match delib.status {
+        DeliberationStatus::Refused(refusal) => {
+            return Err(format!(
+                "REFUSE external MCP tool '{tool}': {} (pass --rung 2 or --rung 3 to authorize)",
+                refusal.reason_str()
+            ));
+        }
+        DeliberationStatus::NoAdmissibleCandidate { reason } => {
+            return Err(format!("REFUSE external MCP tool '{tool}': {reason}"));
+        }
+        DeliberationStatus::LedgerError(err) => {
+            return Err(format!("SPHIST/1 ledger error: {err:?}"));
+        }
+        DeliberationStatus::Collapsed => {}
     }
 
     let args_val = JsonValue::parse(&opts.tool_json)
@@ -950,7 +979,7 @@ fn cmd_hive_rl(opts: CliOptions) -> Result<(), String> {
     let (entries, summary) = audit_wal_file(&wal_path, &cfg.secret_key)?;
     if summary.origin_zero_collapses == 0 {
         return Err(
-            "WAL contains zero Originist g=0 collapsed transitions eligible for HIVE-RL"
+            "WAL contains zero direct-execution (origin_gen == 0) collapsed entries eligible for compaction"
                 .to_string(),
         );
     }
@@ -1005,7 +1034,7 @@ fn cmd_hive_rl(opts: CliOptions) -> Result<(), String> {
         reasoning: "",
     };
     let compacted =
-        compact_episode(&ep).map_err(|e| format!("HIVE-RL Originist rejection: {e:?}"))?;
+        compact_episode(&ep).map_err(|e| format!("trace compaction provenance rejection: {e:?}"))?;
     let (skill_path, cap_path) = export_hive_rl_bundle(
         &out_dir,
         &cfg.secret_key,
@@ -1040,31 +1069,31 @@ fn cmd_hive_rl(opts: CliOptions) -> Result<(), String> {
 
 fn print_help() {
     println!(
-        "aristotele {} — Sovereign OS-Agnostic BeeHive Assistant
+        "aristotele {} — Sovereign OS-Agnostic Local AI Assistant
 
 USAGE:
   aristotele setup [FLAGS]                Bootstrap ~/.aristotele memory, config, policy & .aye_consciousness.m8
   aristotele doctor [FLAGS]               Check hardware, memory, WAL, providers, and wired 8b-is projects
-  aristotele providers                    List all 22+ supported local, LAN, HTTPS & CLI subscription providers
+  aristotele providers                    List all 24 supported local, LAN, HTTPS & CLI subscription providers
   aristotele ecosystem                    Show status & MCP/CLI wiring for 8b-is repositories
   aristotele memory [show|add <note>|search <q>]
                                           Inspect, append to, or search MEMORY.md / USER.md / SOUL.md / skills
-  aristotele verify                       Verify BLAKE3, 0x62 wire seal, F_TOSS, and Kolibry parity
-  aristotele bench                        Benchmark 0x62 seals, O(1) Engram, F_TOSS, and Kolibry pack5
-  aristotele ask \"<prompt>\" [FLAGS]       Execute single sovereign deliberation turn
-  aristotele chat [FLAGS]                 Interactive Sovereign BeeHive REPL
+  aristotele verify                       Verify BLAKE3, 0x62 AuditFrame64 MAC, heuristic F_TOSS + refusal, and Kolibry parity
+  aristotele bench                        Benchmark 0x62 frames, O(1) Engram, heuristic F_TOSS, and 1.60-bpw pack5
+  aristotele ask \"<prompt>\" [FLAGS]       Execute single local routing turn
+  aristotele chat [FLAGS]                 Interactive terminal chat REPL
   aristotele tui [--tab <name>] [--once] [FLAGS]
                                           Launch clean 6-tab ANSI TUI (Chat/Providers/Integrations/Connectors/Memory/Settings)
   aristotele app [--bind 127.0.0.1:1337] [--no-open] [FLAGS]
-                                          Start Sovereign WebApp UI & open it in your browser
+                                          Start Studio WebApp UI & open it in your browser
   aristotele serve [--bind 127.0.0.1:1337] [FLAGS]
                                           Start WebApp + OpenAI + Anthropic + MCP + A2A HTTP server
   aristotele mcp [FLAGS]                  Start stdio MCP JSON-RPC 2.0 server
   aristotele mcp-call --cmd <bin> [--arg <a>]* --tool <name> [--json <obj>] [FLAGS]
                                           Connect to an external stdio MCP server & invoke a tool
-  aristotele audit [sphist.wal]           Replay & cryptographically verify a SPHIST/1 WAL file
+  aristotele audit [sphist.wal]           Replay & verify local MACs/hashes in a SPHIST/1 WAL file
   aristotele hive-rl [--wal <p>] [--out <dir>] [--skill <name>]
-                                          Compact Originist g=0 WAL traces into SKILL.md, .ospop & ShareGPT JSONL
+                                          Compact gen=0 WAL traces into SKILL.md, .ospop (1.60-bpw) & ShareGPT JSONL
 
 FLAGS:
   --home <dir>            Aristotele state directory (default: $ARISTOTELE_HOME or ~/.aristotele)

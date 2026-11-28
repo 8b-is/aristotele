@@ -1,14 +1,14 @@
-//! Nine-step `F_TOSS` BeeHive deliberation coordinator bound to `SPHIST/1` + `honest-auth`.
+//! Bounded 9-step heuristic `F_TOSS` routing coordinator bound to `SPHIST/1` + capability checks.
 
 use crate::engram::EngramTable;
-use crate::toss::TossSchedule;
+use crate::toss::{F_REFUSE_ALL, TossSchedule};
 use crate::workers::{
     BAND_COOP_LLM, BAND_DIRECT_LOCAL, LatentWaveRouter, SparseSensitivityAdvisor, WorkerVote,
 };
 use aristotele_spherepop::{
-    AuthRefusal, BeehiveLitanyFrame64, CapabilityRung, CapabilityToken, FrameParams,
+    AuditFrame64, AuthRefusal, CapabilityRung, CapabilityToken, FrameParams, GEN_DIRECT,
     ReplaySummary, SphistError, SphistLedger, SphistRecord, SpherepopOp, WORKER_ENGRAM,
-    WORKER_GEMMA, WORKER_LATENT, WORKER_LL, WORKER_SPARSE, bfp64_xorfold, hash_24,
+    WORKER_GEMMA, WORKER_LATENT, WORKER_LL, WORKER_SPARSE, hash_24, state_digest_u64,
     verify_capability,
 };
 use kolibry_tier::PrecisionTier;
@@ -30,11 +30,12 @@ pub struct DeliberationRequest<'a> {
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum DeliberationStatus {
     Collapsed,
+    NoAdmissibleCandidate { reason: &'static str },
     Refused(AuthRefusal),
     LedgerError(SphistError),
 }
 
-/// Complete trace + sealed witness returned by a BeeHive deliberation round.
+/// Complete trace + sealed header returned by a BeeHive deliberation round.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DeliberationOutcome {
     pub status: DeliberationStatus,
@@ -43,7 +44,7 @@ pub struct DeliberationOutcome {
     pub precision: PrecisionTier,
     pub engram_hit: bool,
     pub toss_steps_run: usize,
-    pub final_frame: BeehiveLitanyFrame64,
+    pub final_frame: AuditFrame64,
     pub last_record: Option<SphistRecord>,
     pub audit_head: [u8; 24],
     pub world_state_hash: [u8; 24],
@@ -51,7 +52,8 @@ pub struct DeliberationOutcome {
     pub emitted_count: usize,
 }
 
-/// Self-contained `#![no_std]` BeeHive coordinator enforcing `F_TOSS`, `honest-auth`, and `SPHIST/1`.
+/// Self-contained `#![no_std]` routing coordinator recording heuristic `F_TOSS`,
+/// capability checks, and universal refusal into `SPHIST/1`.
 pub struct BeeHiveCoordinator<const MAX_EVENTS: usize> {
     ledger: SphistLedger<MAX_EVENTS>,
     engrams: EngramTable<128, 8>,
@@ -91,8 +93,8 @@ impl<const MAX_EVENTS: usize> BeeHiveCoordinator<MAX_EVENTS> {
         self.ledger.replay_verify(key)
     }
 
-    /// Execute the 9-step `F_TOSS` schedule (`[8, 7, 6, 5, 4, 4, 3, 2, 1]`), recording
-    /// Spherepop transitions into `SPHIST/1` and sealing a 64-byte `0x62` witness frame.
+    /// Execute the bounded 9-step `F_TOSS` heuristic schedule (`[8, 7, 6, 5, 4, 4, 3, 2, 1]`),
+    /// supporting universal refusal (`F_REFUSE_ALL = 0`), capability checks, and `SPHIST/1` logging.
     pub fn deliberate(
         &mut self,
         key: &[u8; 32],
@@ -102,7 +104,7 @@ impl<const MAX_EVENTS: usize> BeeHiveCoordinator<MAX_EVENTS> {
         let mut emitted = [None; 4];
         let mut emitted_count = 0usize;
 
-        // Step 0-3 (F_TOSS = 8..5): gather orthogonal worker votes & verify honest-auth capability.
+        // Step 0-3 (F_TOSS = 8..5): gather heuristic lane votes & check empty/inadmissible input.
         let latent_vote = self.latent.propose(req.prompt);
         let engram_hit =
             req.external_engram_hit || self.engrams.lookup(req.prompt.as_bytes()).is_some();
@@ -128,6 +130,46 @@ impl<const MAX_EVENTS: usize> BeeHiveCoordinator<MAX_EVENTS> {
 
         let fold = combine_folds(&latent_vote, &sparse_vote, req.prompt.as_bytes());
 
+        // Universal refusal gate: when no candidate prompt content is admissible, refuse all (`0` survivors).
+        if req.prompt.trim().is_empty() {
+            sched.refuse_all();
+            let reason = "no admissible candidate: empty prompt";
+            let res = self.ledger.append(
+                key,
+                FrameParams {
+                    op: SpherepopOp::Refuse,
+                    worker_mask: 0,
+                    origin_gen: GEN_DIRECT,
+                    toss_freedom: F_REFUSE_ALL,
+                    scale_q8: 0,
+                    bfp64_fold: fold,
+                    parent_sphist: [0u8; 24],
+                },
+                req.timestamp_ms,
+                reason.as_bytes(),
+            );
+            return match res {
+                Ok(rec) => {
+                    emitted[0] = Some(rec);
+                    DeliberationOutcome {
+                        status: DeliberationStatus::NoAdmissibleCandidate { reason },
+                        worker_mask: 0,
+                        winning_band: effective_band,
+                        precision: sparse_vote.precision,
+                        engram_hit: false,
+                        toss_steps_run: 0,
+                        final_frame: rec.frame,
+                        last_record: Some(rec),
+                        audit_head: self.ledger.audit_head(),
+                        world_state_hash: self.ledger.world_state_hash(),
+                        emitted_records: emitted,
+                        emitted_count: 1,
+                    }
+                }
+                Err(err) => self.error_outcome(err, 0, effective_band, sparse_vote, fold, sched),
+            };
+        }
+
         // Advance to step 1 (F_TOSS = 7) for capability gate check.
         let _ = sched.advance();
         if let Err(refusal) = verify_capability(
@@ -143,9 +185,9 @@ impl<const MAX_EVENTS: usize> BeeHiveCoordinator<MAX_EVENTS> {
                 FrameParams {
                     op: SpherepopOp::Refuse,
                     worker_mask,
-                    origin_gen: 0,
+                    origin_gen: GEN_DIRECT,
                     toss_freedom: sched.freedom(),
-                    scale_q16: 0,
+                    scale_q8: 0,
                     bfp64_fold: fold,
                     parent_sphist: [0u8; 24],
                 },
@@ -174,7 +216,7 @@ impl<const MAX_EVENTS: usize> BeeHiveCoordinator<MAX_EVENTS> {
             };
         }
 
-        // Advance to step 4 (`F_4 = 4` plateau start) and record BIND across orthogonal streams.
+        // Advance to step 4 (`F_4 = 4` window start) and record BIND across selected lanes.
         while sched.step() < 4 {
             let _ = sched.advance();
         }
@@ -186,9 +228,9 @@ impl<const MAX_EVENTS: usize> BeeHiveCoordinator<MAX_EVENTS> {
             FrameParams {
                 op: SpherepopOp::Bind,
                 worker_mask,
-                origin_gen: 0,
+                origin_gen: GEN_DIRECT,
                 toss_freedom: sched.freedom(),
-                scale_q16: latent_vote.scale_q16,
+                scale_q8: latent_vote.scale_q8,
                 bfp64_fold: fold,
                 parent_sphist: [0u8; 24],
             },
@@ -203,7 +245,7 @@ impl<const MAX_EVENTS: usize> BeeHiveCoordinator<MAX_EVENTS> {
         emitted[emitted_count] = Some(bind_rec);
         emitted_count += 1;
 
-        // Advance across plateau F_5 = 4 -> F_6 = 3 -> F_7 = 2 -> POP branch commit.
+        // Advance across F_5 = 4 -> F_6 = 3 -> POP branch commit.
         while sched.step() < 6 {
             let _ = sched.advance();
         }
@@ -212,9 +254,9 @@ impl<const MAX_EVENTS: usize> BeeHiveCoordinator<MAX_EVENTS> {
             FrameParams {
                 op: SpherepopOp::Pop,
                 worker_mask,
-                origin_gen: 0,
+                origin_gen: GEN_DIRECT,
                 toss_freedom: sched.freedom(),
-                scale_q16: sparse_vote.scale_q16,
+                scale_q8: sparse_vote.scale_q8,
                 bfp64_fold: fold ^ (effective_band as u64),
                 parent_sphist: [0u8; 24],
             },
@@ -229,7 +271,7 @@ impl<const MAX_EVENTS: usize> BeeHiveCoordinator<MAX_EVENTS> {
         emitted[emitted_count] = Some(pop_rec);
         emitted_count += 1;
 
-        // Advance to step 8 (`F_8 = 1`): strict quotient projection via COLLAPSE.
+        // Advance to step 8 (`F_8 = 1`): terminal COLLAPSE execution log entry.
         while sched.step() < 8 {
             let _ = sched.advance();
         }
@@ -240,9 +282,9 @@ impl<const MAX_EVENTS: usize> BeeHiveCoordinator<MAX_EVENTS> {
             FrameParams {
                 op: SpherepopOp::Collapse,
                 worker_mask,
-                origin_gen: 0,
+                origin_gen: GEN_DIRECT,
                 toss_freedom: sched.freedom(),
-                scale_q16: sparse_vote.scale_q16,
+                scale_q8: sparse_vote.scale_q8,
                 bfp64_fold: fold,
                 parent_sphist: [0u8; 24],
             },
@@ -282,13 +324,13 @@ impl<const MAX_EVENTS: usize> BeeHiveCoordinator<MAX_EVENTS> {
         fold: u64,
         sched: TossSchedule,
     ) -> DeliberationOutcome {
-        let dummy = BeehiveLitanyFrame64 {
+        let dummy = AuditFrame64 {
             gate_magic: aristotele_spherepop::GATE_MAGIC,
             op: SpherepopOp::Refuse,
             worker_mask,
-            origin_gen: 0,
+            origin_gen: GEN_DIRECT,
             toss_freedom: sched.freedom(),
-            scale_q16: 0,
+            scale_q8: 0,
             bfp64_fold: fold,
             parent_sphist: self.ledger.audit_head(),
             witness_seal: [0u8; 24],
@@ -315,7 +357,7 @@ fn combine_folds(latent: &WorkerVote, sparse: &WorkerVote, prompt: &[u8]) -> u64
     let p_lo = u64::from_le_bytes([
         p24[0], p24[1], p24[2], p24[3], p24[4], p24[5], p24[6], p24[7],
     ]);
-    bfp64_xorfold(&[latent.bfp64_fold, sparse.bfp64_fold, p_lo])
+    state_digest_u64(&[latent.bfp64_fold, sparse.bfp64_fold, p_lo])
 }
 
 #[cfg(test)]
@@ -378,5 +420,40 @@ mod tests {
         assert_eq!(replay.events, 4);
         assert_eq!(replay.refused_ops, 1);
         assert_eq!(replay.collapse_count, 1);
+    }
+
+    #[test]
+    fn coordinator_universal_refusal_empty_prompt() {
+        let key = [0x44u8; 32];
+        let mut coord = BeeHiveCoordinator::<16>::new();
+        let tok_r3 = mint_capability(&key, 9, CapabilityRung::Rung3ExternalNet, b"*", 0);
+        let world_before = coord.ledger().world_state_hash();
+        let audit_before = coord.ledger().audit_head();
+
+        let out = coord.deliberate(
+            &key,
+            &DeliberationRequest {
+                prompt: "   ",
+                required_rung: CapabilityRung::Rung1WorkspaceRead,
+                scope: b"read_file",
+                token: &tok_r3,
+                now_epoch_s: 100,
+                timestamp_ms: 2000,
+                has_coop_llm: true,
+                external_engram_hit: false,
+            },
+        );
+        assert!(matches!(
+            out.status,
+            DeliberationStatus::NoAdmissibleCandidate { .. }
+        ));
+        assert_eq!(out.final_frame.op, SpherepopOp::Refuse);
+        assert_eq!(out.final_frame.toss_freedom, F_REFUSE_ALL);
+        assert_eq!(coord.ledger().world_state_hash(), world_before);
+        assert_ne!(coord.ledger().audit_head(), audit_before);
+
+        let replay = coord.replay_verify(&key).unwrap();
+        assert_eq!(replay.refused_ops, 1);
+        assert_eq!(replay.collapse_count, 0);
     }
 }

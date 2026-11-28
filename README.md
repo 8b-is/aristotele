@@ -1,7 +1,7 @@
-# Aristotele `v0.7.0` — Personal Sovereign, Maple 20B-A1B & Firebase Hybrid AI Studio
+# Aristotele `v0.7.1` — Hybrid AI Studio, Ternary Kernels & Hardened Local Runtime
 
 [![CI](https://github.com/8b-is/aristotele/actions/workflows/ci.yml/badge.svg)](https://github.com/8b-is/aristotele/actions/workflows/ci.yml)
-[![Release](https://github.com/8b-is/aristotele/actions/workflows/release.yml/badge.svg)](https://github.com/8b-is/aristotele/releases/tag/v0.7.0)
+[![Release](https://github.com/8b-is/aristotele/actions/workflows/release.yml/badge.svg)](https://github.com/8b-is/aristotele/releases/tag/v0.7.1)
 [![Pages](https://img.shields.io/badge/Site-8b--is.github.io%2Faristotele-f3c247.svg)](https://8b-is.github.io/aristotele/)
 [![Live Studio](https://img.shields.io/badge/Live_Hybrid_Studio-Try_Online-3bd6c6.svg)](https://8b-is.github.io/aristotele/studio.html)
 [![Security](https://img.shields.io/badge/Security-SEC--01_to_SEC--07_Audited-3bd6c6.svg)](SECURITY.md)
@@ -9,9 +9,9 @@
 
 **Live Hybrid Studio (No Install Needed):** <https://8b-is.github.io/aristotele/studio.html>  
 **Website & One-Click Installers:** <https://8b-is.github.io/aristotele/>  
-**Security Audit (`SEC-01` – `SEC-07`):** [`SECURITY.md`](SECURITY.md) · **Devpost Kit:** [`docs/DEVPOST_SUBMISSION.md`](docs/DEVPOST_SUBMISSION.md) · **Firebase App:** [`firebase-app/`](firebase-app/)
+**Security Policy & Boundaries (`SEC-01` – `SEC-07`):** [`SECURITY.md`](SECURITY.md) · **Devpost Kit:** [`docs/DEVPOST_SUBMISSION.md`](docs/DEVPOST_SUBMISSION.md) · **Firebase App:** [`firebase-app/`](firebase-app/)
 
-**Aristotele** is a fast, private, **zero-`crates.io`-dependency** Rust 2024 AI assistant built for both everyday users (**Live Hybrid Studio**, `aristotele app`, `aristotele tui`) and bare-metal engineers (`#![no_std]`, `0 unsafe` in workspace crates, deterministic `SPHIST/1` audit logs, and [`8b-is/kolibry`](https://github.com/8b-is/kolibry) Metal/NEON acceleration). **New in `v0.7.0`:** **Maple 20B-A1B Ternary MoE** (`ggml-org/llama.cpp#27000`: `24` layers, `256` experts / `8` active, `3:1` SWA-512, `TQ1_0`/`TQ2_0`/`pack5` codecs), a **Full Security Hardening Audit ([`SECURITY.md`](SECURITY.md))**, and **Studio `Cmd+K` Command Palette + Code Copy + `.md` Export** on top of official **Firebase AI Logic Hybrid Inference** (`firebase@13.4.0`).
+**Aristotele** is an OS-agnostic, **zero-`crates.io`-dependency** Rust 2024 personal AI assistant and hybrid Studio built across **6 workspace crates** (`0 unsafe` Rust code across `crates/`), combining Chrome Gemini Nano + Firebase AI Logic (`firebase@13.4.0`), [`8b-is/kolibry`](https://github.com/8b-is/kolibry) CPU/Metal ternary weight codecs (`pack5`, `TQ1_0`, `TQ2_0`), **Maple 20B-A1B Ternary MoE** metadata/GGUF probing (`ggml-org/llama.cpp#27000`), `MemPalace` + `Honcho` persistent memory, `SPHIST/1` MAC-authenticated audit logs, and WebMCP browser tools. Three internal core library crates compile `#![no_std]` (`aarch64-unknown-none`), while the top-level CLI/Studio daemon is a standard OS-hosted binary.
 
 ---
 
@@ -76,7 +76,7 @@ cargo build --release -p aristotele-cli
 install -m 755 target/release/aristotele ~/.local/bin/aristotele   # or /usr/local/bin
 ```
 
-*(Note: `v0.7.0` builds a `1.34 MiB` (`1,399,952` B) stripped binary on `macos/aarch64` and a `1.38 MiB` (`1,443,056` B) stripped static ELF on `aarch64-unknown-linux-musl`.)*
+*(Note: `v0.7.1` builds a `1.34 MiB` (`1,399,968` B) stripped binary on `macos/aarch64` and a `1.38 MiB` (`1,442,992` B) stripped static ELF on `aarch64-unknown-linux-musl`.)*
 
 ---
 
@@ -146,39 +146,54 @@ aristotele bench
 
 | Crate | `#![no_std]` | External `crates.io` Deps | Responsibility |
 |---|---|---|---|
-| [`aristotele-spherepop`](crates/aristotele-spherepop/src/lib.rs) | Core + optional `std` WAL | `0` | Reference BLAKE3-256 (single-block fast path & compile-time schedule), `0x62` 64-byte seals, `honest-auth` Rung 0–3, `SPHIST/1` WAL |
-| [`aristotele-beehive`](crates/aristotele-beehive/src/lib.rs) | Core + optional `std` store | `0` | `F_TOSS` 9-step scheduler, `EngramTable` (`O(1)` canonical `pack5`), MEM\|8 Sinkhorn router, sensitivity gate |
-| [`aristotele-hiverl`](crates/aristotele-hiverl/src/lib.rs) | Core + optional `std` I/O | `0` | `Originist` (`g=0`) gate, `T_crit` compaction, `SKILL.md` + `OSPOP1` `.ospop` + ShareGPT `trajectories.jsonl` |
+| [`aristotele-spherepop`](crates/aristotele-spherepop/src/lib.rs) | `#![no_std]` core + optional `std` WAL | `0` | Reference BLAKE3-256, `0x62` 64-byte [`AuditFrame64`](crates/aristotele-spherepop/src/frame.rs) (`scale_q8`, `state_digest_u64`), `Rung 0..=3` capability tokens, `SPHIST/1` append/verify WAL |
+| [`aristotele-beehive`](crates/aristotele-beehive/src/lib.rs) | `#![no_std]` core + optional `std` store | `0` | Heuristic `F_TOSS` 9-step scheduler + `F_REFUSE_ALL = 0` universal refusal, `EngramTable` (`O(1)` canonical `1.60-bpw pack5`), integer lane router, sensitivity gate |
+| [`aristotele-hiverl`](crates/aristotele-hiverl/src/lib.rs) | `#![no_std]` core + optional `std` I/O | `0` | Provenance filter (`origin_gen == 0`), lossy heuristic trace compaction, `SKILL.md` + `OSPOP1` (`1.60-bpw pack5` w/ payload-digest verify) + ShareGPT JSONL export |
 | [`aristotele-engine`](crates/aristotele-engine/src/lib.rs) | `std` | `0` | Cross-OS `ReadAt`, GGUF (`TQ1_0`/`TQ2_0`) & Safetensors inspection, Maple 20B-A1B MoE (`maple.rs`), `8b-is/kolibry` CPU ASM + Metal/CUDA/PM4 `pack5`, cached `HardwareProfile` |
 | [`aristotele-ayefire`](crates/aristotele-ayefire/src/lib.rs) | `std` | `0` | Multi-session `SessionStore`, native `MemPalace` + `HonchoStore`, 24-provider router, MCP 2.0 (`23` tools), hardened HTTP daemon (`SEC-01`–`SEC-07`) & XSS-free WebApp |
-| [`aristotele-cli`](crates/aristotele-cli/src/main.rs) | `std` | `0` | CLI, 6-tab ANSI TUI, WebApp launcher, `setup`, `doctor`, `audit`, `hive-rl`, `verify`, `bench` |
+| [`aristotele-cli`](crates/aristotele-cli/src/main.rs) | `std` | `0` | OS-hosted CLI, 6-tab ANSI TUI, WebApp launcher, `setup`, `doctor`, `audit`, `hive-rl`, `verify`, `bench` |
+
+*(Upstream [`8b-is/kolibry`](https://github.com/8b-is/kolibry) subcrates are pinned by git revision in `Cargo.lock`.)*
 
 ---
 
-## Observed `v0.7.0` Verification & Benchmarks (`macos/aarch64`, Apple M1 Max)
+## Scope, Quantization Accounting & Benchmark Methodology
+
+- **Quantization Encoding Density vs. Shannon Limit:** `pack5` encodes `5` balanced ternary trits per byte = **`1.60` bits/trit** (`8 / 5`), compared against the theoretical Shannon bound `log2(3) ≈ 1.585` bits/trit for uniformly distributed symbols. `GGML_TYPE_TQ1_0` (`54` B / `256` trits) is **`1.6875` bpw** (`~1.69`), and `GGML_TYPE_TQ2_0` (`66` B / `256` trits) is **`2.0625` bpw** (`~2.06`). Ternary weight storage does **not** imply end-to-end ternary arithmetic across every activation/runtime stage and has **no** mathematical equivalence to three-valued logic or policy refusal.
+- **What Benchmarks Measure (and Do Not Measure):** The `Kolibry` (`820 KiB` `pack5`) and `Maple` (`820 KiB` `pack5` vs `864 KiB` `TQ1_0` vs `1056 KiB` `TQ2_0` vs `8192 KiB` `FP16`) timings compare **single-layer `1024x4096` weight-slice packing/matvec microbenchmarks**. They do **not** represent full model resident memory (RSS, KV cache, activations, runtime/driver allocations), end-to-end multi-worker LLM generation throughput, or downstream model quality retention.
+- **Implemented Today vs. Non-Goals:**
+  - *Implemented:* multi-provider local/cloud/LAN routing, Chrome Gemini Nano + Firebase AI Logic Studio + WebMCP + `6` Skills, `SPHIST/1` MAC-authenticated logs with explicit universal refusal (`F_REFUSE_ALL = 0`), single-slice `pack5`/`TQ1_0`/`TQ2_0` codecs + GGUF inspection, `OSPOP1` payload-digest verification, and lossy heuristic trace compaction/JSONL export.
+  - *Non-Goals / Not Implemented:* automated RL weight-training loops, distributed ACID transactions across filesystems/tools, cross-process OS sandboxing inside Rust alone (see [`SECURITY.md`](SECURITY.md)), or end-to-end LLM perplexity evaluation harnesses.
+
+## Attribution & Independent Implementation Notice
+
+Some internal identifier names (such as `aristotele-spherepop` and `SpherepopOp`) were loosely inspired conceptually by **Flyxion**'s independent essays on event-sourced semantics. **Aristotele** is an independent engineering project by `8b-is`: there is **no** collaboration with, endorsement by, or scholarly equivalence claimed to Flyxion's mathematical publications, and all implementation details, benchmarks, and security choices here belong solely to `8b-is`.
+
+---
+
+## Observed `v0.7.1` Verification & Benchmarks (`macos/aarch64`, Apple M1 Max)
 
 Measured directly via `aristotele verify` and `aristotele bench` (`aarch64-neon-4row-sdot`, `apple-metal-lut-1cb`):
 
-- **`0x62` Wire Seals (`BeehiveLitanyFrame64`):** `50,000` frames in `4.30 ms` (**11,625,541 frames/s**)
-- **`O(1)` Engram Lookup (`pack5` verified):** `20,000/20,000` hits at **0.258 µs/lookup**
-- **`F_TOSS` 9-step Coordinator + `SPHIST/1` Commit:** `1,000` rounds at **3.19 µs/deliberation** (`events=3000`)
-- **`Kolibry` `1024x4096` Ternary / `ospop` `pack5`:** `820 KiB` `pack5` | CPU 2-bit: `150.4 µs` | CPU `pack5`: `608.5 µs` | Metal GPU `pack5`: `2686.583 µs` | `max_err = 0.00000`
-- **Maple 20B-A1B Ternary MoE (`8/256` Experts, `SWA-512` `3:1`):** `820 KiB` `pack5` vs `864 KiB` `TQ1_0` vs `1056 KiB` `TQ2_0` vs `8192 KiB` `FP16` | CPU `pack5`: `910.2 µs` | CPU 2-bit: `163.1 µs` | `max_err = 0.00000`
+- **`0x62` Wire Frames (`AuditFrame64`):** `50,000` frames in `3.73 ms` (**13,388,225 frames/s**)
+- **`O(1)` Engram Lookup (`pack5` verified):** `20,000/20,000` hits at **0.227 µs/lookup**
+- **Heuristic `F_TOSS` 9-step Route + `SPHIST/1` Log:** `1,000` rounds at **3.18 µs/round** (`events=3000`)
+- **`Kolibry` `1024x4096` Weight Slice / `ospop` `pack5`:** `820 KiB` `pack5` | CPU 2-bit: `127.3 µs` | CPU `pack5`: `526.8 µs` | Metal GPU `pack5`: `3985.458 µs` | `max_err = 0.00000`
+- **Maple 20B-A1B Ternary MoE Slice (`8/256` Experts, `SWA-512` `3:1`):** `820 KiB` `pack5` vs `864 KiB` `TQ1_0` vs `1056 KiB` `TQ2_0` vs `8192 KiB` `FP16` | CPU `pack5`: `704.3 µs` | CPU 2-bit: `126.4 µs` | `max_err = 0.00000`
 
 ---
 
 ## Cross-Platform Verification Matrix
 
 ```sh
-grep -rn '\bunsafe\b' crates/
-cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --all-targets -- -D warnings -F unsafe_code
 cargo test --workspace
 RUSTFLAGS="" cargo check --target aarch64-unknown-none -p aristotele-spherepop -p aristotele-beehive -p aristotele-hiverl --no-default-features
 RUSTFLAGS="" cargo check --target aarch64-unknown-linux-musl --workspace
 RUSTFLAGS="" cargo check --target x86_64-apple-darwin --workspace
 ```
 
-## Website, WebMCP, LAN & Hugging Face Catalog (`v0.7.0`)
+## Website, WebMCP, LAN & Hugging Face Catalog (`v0.7.1`)
 
 - **Website & Discovery (`aristotele.vaked.dev`):** [docs/index.html](docs/index.html), [docs/studio.html](docs/studio.html), [docs/manifest.webmanifest](docs/manifest.webmanifest), icon pack (`docs/icons/`), [`llms.txt`](docs/llms.txt), [`llms-full.txt`](docs/llms-full.txt), [`robots.txt`](docs/robots.txt), [`sitemap.xml`](docs/sitemap.xml), and `.well-known/{agent.json,mcp.json,ai-plugin.json,security.txt}`.
 - **Firebase AI Logic Upgrades:** Supports `GoogleAIBackend` & canonical `AgentPlatformBackend` (`agent_platform`), full multimodal inputs (`Image/PDF/Audio/Video`), Google Search Grounding (`googleSearch`), and browser WebMCP function calling (`window.AristoteleWebMCP` / `navigator.modelContext`).

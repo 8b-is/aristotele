@@ -2,6 +2,22 @@
 
 All notable changes to **Aristotele** are documented in this file.
 
+## [0.7.1] - 2026-11-28 — Technical Rigor, Wire/Digest Fixes, Attribution & Accounting Alignment
+
+### Fixed
+- **Audit Wire Envelope, Digest & Provenance Lineage (`aristotele-spherepop`):**
+  - Renamed `scale_q16: i16` -> `scale_q8: i16` (`Q8_ONE = 256`, signed Q7.8 fixed-point `256 == 1.0`) in [`AuditFrame64`](crates/aristotele-spherepop/src/frame.rs) (`BeehiveLitanyFrame64` alias retained) & `FrameParams`, preserving exact `64`-byte little-endian canonical wire layout (`to_le_bytes`/`from_le_bytes`).
+  - Documented `GATE_MAGIC (0x62)` as a wire format discriminator (not a security control), clarified `#[repr(C, align(64))]` as cache-line alignment rather than canonical serialization, and clarified `SphistRecord::payload_hash` + `payload_len` binding and `replay_verify` scope (local MAC/hash integrity only, not external side-effect determinism).
+  - Replaced `bfp64_xorfold` XOR folding with domain-separated BLAKE3-based [`state_digest_u64`](crates/aristotele-spherepop/src/frame.rs) (order-sensitive, no XOR self-cancellation) and added saturating [`next_origin_gen`](crates/aristotele-spherepop/src/frame.rs) (`u8::saturating_add(1)` at `GEN_SATURATED = 255`).
+- **Universal Refusal, Capsule Payload Digest & Compaction Calibration (`aristotele-beehive`, `aristotele-hiverl`):**
+  - Added [`F_REFUSE_ALL = 0`](crates/aristotele-beehive/src/toss.rs) and [`DeliberationStatus::NoAdmissibleCandidate`](crates/aristotele-beehive/src/coordinator.rs) so invalid/empty prompts explicitly terminate with `0` surviving candidates (`SpherepopOp::Refuse`, `toss_freedom = 0`) while keeping `world_state_hash` invariant across `runtime.rs` and `aristotele-cli`.
+  - Added cryptographic payload-digest verification (`CapsuleError::PayloadDigestMismatch`) inside [`verify_ospop_capsule`](crates/aristotele-hiverl/src/capsule.rs) comparing `blake3_hash(payload)[..8]` LE against `frame.bfp64_fold`, and converted `scale_q16 >> 8` into `AuditFrame64::scale_q8`.
+  - Replaced the `1 / pi` (`20_860`) heuristic target comment in [`kompress.rs`](crates/aristotele-hiverl/src/kompress.rs) with `TARGET_KEEP_RATIO_Q16 = 21_845` (~33.3% soft heuristic budget) and documented lossy heuristic trace compaction explicitly (not optimal compression or model weight training).
+
+### Changed
+- **Attribution, Security Scope & Quantization Accounting (`README.md`, `SECURITY.md`, `docs/`):**
+  - Added an independent **Flyxion** conceptual attribution & non-endorsement notice (with zero personal names or handle conflation), expanded `SECURITY.md` with explicit boundaries & non-goals, clarified `pack5` (`1.60 bpw` vs `log2(3) ≈ 1.585` Shannon bound) vs `TQ1_0` (`1.6875 bpw`) vs `TQ2_0` (`2.0625 bpw`), documented exact `6` workspace crate count, separated single-slice (`1024x4096`) microbenchmarks from total RSS / end-to-end LLM evaluation, and bumped workspace & web discovery assets to `v0.7.1`.
+
 ## [0.7.0] - 2026-11-28 — `aristotele.vaked.dev` SOTA Release, Maple 20B-A1B Ternary MoE, WebMCP & Full Security Audit
 
 ### Added

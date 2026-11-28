@@ -1,6 +1,6 @@
-//! `O(1)` hash-addressed `EngramTable` backed by `kolibry-core::EngramHasher` & base-243 `pack5`.
+//! `O(1)` hash-addressed `EngramTable` backed by `kolibry-core::EngramHasher` & `1.60-bpw` base-243 `pack5`.
 
-use aristotele_spherepop::{bfp64_xorfold, ct_eq_24, hash_24};
+use aristotele_spherepop::{ct_eq_24, hash_24, state_digest_u64};
 use kolibry_core::{EngramHasher, Trit, ospop_pack5_row};
 
 /// Normalized prompt N-gram tokenizer producing up to 16 token hashes without heap allocation.
@@ -166,7 +166,7 @@ impl<const CAP: usize, const FP_BYTES: usize> EngramTable<CAP, FP_BYTES> {
         expected == *packed
     }
 
-    /// Insert or update an Originist (`origin_gen == 0`) or witnessed Engram entry.
+    /// Insert or update a direct-execution (`origin_gen == 0`) or witnessed Engram entry.
     pub fn insert(
         &mut self,
         prompt: &[u8],
@@ -208,7 +208,7 @@ impl<const CAP: usize, const FP_BYTES: usize> EngramTable<CAP, FP_BYTES> {
                 key_hash[23],
             ]),
         ];
-        let bfp64_fold = bfp64_xorfold(&h_words);
+        let bfp64_fold = state_digest_u64(&h_words);
         let pack5_fingerprint = Self::encode_pack5_fingerprint(&key_hash, bfp64_fold);
 
         let i0 = self.head0.hash_ngram(&tokens[..n], 0);

@@ -77,12 +77,12 @@ Long-term architectural facts, workspace conventions, and verified findings are 
 
 const DEFAULT_USER_MD: &str = "# User Profile\n\n\
 - Preferred style: direct, concise, engineering-first\n\
-- OS targets: macOS Apple Silicon, Linux x86_64/ARM64, Windows, `#![no_std]` bare-metal\n";
+- OS targets: macOS Apple Silicon, Linux x86_64/ARM64, Windows, `#![no_std]` core crates (`aarch64-unknown-none`)\n";
 
-const DEFAULT_SOUL_MD: &str = "# Aristotele Identity (Sovereign BeeHive)\n\n\
-You run on deterministic `SPHIST/1` + `0x62` causal witnesses, `F_TOSS` 9-step attenuation,\n\
-and `kolibry` bare-metal ternary + `omnispherepop` `pack5` acceleration.\n\
-Reasons are never permissions: tool effects execute only with valid `honest-auth` witnesses.\n";
+const DEFAULT_SOUL_MD: &str = "# Aristotele Identity\n\n\
+You run on an append-only `SPHIST/1` audit WAL with `0x62` keyed-MAC headers, bounded 9-step `F_TOSS` routing,\n\
+and `kolibry` ternary + `omnispherepop` `pack5` (`1.60 bpw`) CPU/Metal kernels.\n\
+Reasons are never permissions: tool effects require configured capability rungs (`Rung0..=Rung3`).\n";
 
 /// Persisted Firebase AI Logic hybrid routing configuration stored in `<home>/config.json`.
 #[derive(Clone, Debug, Eq, PartialEq)]

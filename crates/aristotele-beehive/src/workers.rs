@@ -1,13 +1,13 @@
-//! Orthogonal BeeHive worker streams: `LATENT` (MEM|8 4-band mHC), `ENGRAM`, `SPARSE`,
-//! and `Gemma`/`LL` escalation signals.
+//! Heuristic BeeHive routing lanes: `LATENT`, `ENGRAM`, `SPARSE`, and `Gemma`/`LL` escalation signals.
 
 use aristotele_spherepop::{
-    WORKER_ENGRAM, WORKER_GEMMA, WORKER_LATENT, WORKER_LL, WORKER_SPARSE, bfp64_xorfold,
+    GEN_DIRECT, WORKER_ENGRAM, WORKER_GEMMA, WORKER_LATENT, WORKER_LL, WORKER_SPARSE,
+    state_digest_u64,
 };
 use kolibry_core::{Q16_ONE, mhc_sinkhorn_4x4_q16, ratio::splitmix64};
 use kolibry_tier::{LayerSensitivity, PrecisionTier, ProjectionKind, SensitivityGate};
 
-/// Four orthogonal intent bands mapped by the MEM|8 manifold router.
+/// Four discrete heuristic intent lanes scored by the integer router.
 pub const BAND_DIRECT_LOCAL: u8 = 0;
 pub const BAND_WORKSPACE_TOOLS: u8 = 1;
 pub const BAND_KOLIBRY_COMPUTE: u8 = 2;
@@ -31,7 +31,8 @@ pub struct WorkerVote {
     pub intent_band: u8,
     pub confidence_q16: i32,
     pub bfp64_fold: u64,
-    pub scale_q16: i16,
+    /// Signed Q7.8 fixed-point scale factor (`256 == 1.0`).
+    pub scale_q8: i16,
     pub origin_gen: u8,
     pub precision: PrecisionTier,
 }
@@ -137,9 +138,9 @@ impl LatentWaveRouter {
             worker_bit: WORKER_LATENT,
             intent_band: best_band,
             confidence_q16: (best_val.clamp(1, i32::MAX as i64)) as i32,
-            bfp64_fold: bfp64_xorfold(&words),
-            scale_q16: 256,
-            origin_gen: 0,
+            bfp64_fold: state_digest_u64(&words),
+            scale_q8: 256,
+            origin_gen: GEN_DIRECT,
             precision: PrecisionTier::OspopPack5Ternary,
         }
     }
@@ -208,18 +209,18 @@ impl SparseSensitivityAdvisor {
             )
         };
         let precision = self.gate.classify(layer, proj);
-        let bfp = bfp64_xorfold(&[layer as u64, proj as u64, worker_bit as u64, precision as u64]);
+        let bfp = state_digest_u64(&[layer as u64, proj as u64, worker_bit as u64, precision as u64]);
         WorkerVote {
             worker_bit,
             intent_band,
             confidence_q16: conf,
             bfp64_fold: bfp,
-            scale_q16: if precision == PrecisionTier::HighPrecisionFp16 {
+            scale_q8: if precision == PrecisionTier::HighPrecisionFp16 {
                 512
             } else {
                 128
             },
-            origin_gen: 0,
+            origin_gen: GEN_DIRECT,
             precision,
         }
     }

@@ -1,5 +1,5 @@
-//! `aristotele-beehive`: `#![no_std]` 9-step `F_TOSS` BeeHive coordinator, `O(1)` `EngramTable`,
-//! MEM|8 4-band integer wave router (`mHC`), and RLVR sensitivity-gated worker synthesis.
+//! `aristotele-beehive`: `#![no_std]` heuristic 9-step `F_TOSS` routing coordinator,
+//! `O(1)` `EngramTable`, integer heuristic lane router, and sensitivity advisor.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 

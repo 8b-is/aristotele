@@ -56,9 +56,9 @@
       "name": "Aristotele",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "macOS, Linux, Windows, Web, aarch64-unknown-none",
-      "softwareVersion": "0.7.0",
+      "softwareVersion": "0.7.1",
       "url": "https://aristotele.vaked.dev/",
-      "installUrl": "https://github.com/8b-is/aristotele/releases/tag/v0.7.0",
+      "installUrl": "https://github.com/8b-is/aristotele/releases/tag/v0.7.1",
       "publisher": { "@id": "https://aristotele.vaked.dev/#org" },
       "featureList": [
         "Zero external crates.io dependencies and zero unsafe Rust blocks",
@@ -94,7 +94,7 @@
           "name": "Why zero external crates.io dependencies and zero unsafe blocks?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Zero third-party Rust crates eliminate supply-chain transitive risk and produce compact stripped binaries (1.34 MiB macOS arm64, 1.38 MiB static Linux musl) with predictable auditable behavior across desktop, edge, and #![no_std] bare-metal targets."
+            "text": "Zero third-party crates.io dependencies eliminate transitive supply-chain churn across the 6 workspace crates and keep stripped binaries compact (~1.3-1.4 MiB), while the three internal core crates also compile #![no_std] on aarch64-unknown-none."
           }
         }
       ]
@@ -211,7 +211,7 @@ footer.foot{border-top:1px solid var(--border);padding:28px 0 40px;color:var(--m
   <div class="wrap topbar-in">
     <a class="brand" href="./">
       <img src="./icons/icon-192.png" alt="Aristotele logo" width="32" height="32" style="border-radius:8px">
-      <span>Aristotele <span class="pill gold">v0.7.0</span></span>
+      <span>Aristotele <span class="pill gold">v0.7.1</span></span>
     </a>
     <nav class="nav" aria-label="Primary">
       <a href="#hybrid">Hybrid AI</a>
@@ -234,7 +234,7 @@ footer.foot{border-top:1px solid var(--border);padding:28px 0 40px;color:var(--m
       <p class="lead">Run Chrome Gemini Nano privately in your browser, escalate seamlessly through Firebase AI Logic (<code>AgentPlatformBackend</code> &amp; <code>GoogleAIBackend</code>), probe <code>llama.cpp</code> Maple 20B-A1B Ternary MoE, or connect air-gapped LAN GPUs &mdash; all from one hardened Rust binary.</p>
       <div class="cta-row">
         <a class="btn primary" href="./studio.html">Launch Live Studio</a>
-        <a class="btn" href="https://github.com/8b-is/aristotele/releases/tag/v0.7.0" rel="noopener noreferrer">Download v0.7.0</a>
+        <a class="btn" href="https://github.com/8b-is/aristotele/releases/tag/v0.7.1" rel="noopener noreferrer">Download v0.7.1</a>
         <a class="btn" href="./HUMAN_SETUP_TODO.md">Firebase &amp; DNS Checklist</a>
       </div>
       <div class="stats-bar">
@@ -297,13 +297,13 @@ aristotele --provider http://127.0.0.1:8080/v1 app</code></pre>
         <ul class="muted" style="margin:0;padding-left:18px">
           <li><code>24</code> layers in <code>3:1</code> cadence (<code>18</code> SWA-512 + <code>6</code> Global attention)</li>
           <li><code>256</code> routed experts with <code>8</code> active per token (<code>norm_topk_prob = true</code>)</li>
-          <li><code>GGML_TYPE_TQ1_0</code> (<code>54B</code> / 256 trits, <code>1.69 bpw</code>) &amp; <code>GGML_TYPE_TQ2_0</code> (<code>66B</code>, <code>2.06 bpw</code>)</li>
-          <li>Kolibry <code>pack5</code> compresses 5 trits/byte (<code>1.60 bpw</code>) alongside zero-copy GGUF probing</li>
+          <li><code>GGML_TYPE_TQ1_0</code> (<code>54B</code> / 256 trits = <code>1.6875 bpw</code>) &amp; <code>GGML_TYPE_TQ2_0</code> (<code>66B</code> / 256 trits = <code>2.0625 bpw</code>)</li>
+          <li>Kolibry <code>pack5</code> encodes 5 trits/byte = <code>1.60 bpw</code> (vs. theoretical <code>log2(3) &approx; 1.585</code> entropy bound)</li>
         </ul>
       </article>
       <article class="card">
-        <h3><span>Verified Build &amp; Probe Telemetry</span><span class="pill gold">aristotele bench</span></h3>
-        <p id="metric-bench-summary" class="muted">Observed on <code>macos/aarch64</code> (Apple M1 Max, <code>v0.7.0</code>): <code>50,000</code> BLAKE3 <code>0x62</code> seals in <code>4.30 ms</code> (<code>11.63M frames/s</code>), <code>0.258 us</code> O(1) Engram lookup, Maple 20B-A1B <code>8/256</code> sparsity (<code>820 KiB</code> pack5 vs <code>864 KiB</code> TQ1_0 vs <code>8,192 KiB</code> FP16, <code>163.1 us</code> 2-bit / <code>910.2 us</code> pack5, <code>max_err=0.00000</code>).</p>
+        <h3><span>Single-Slice Microbenchmark Telemetry</span><span class="pill gold">aristotele bench</span></h3>
+        <p id="metric-bench-summary" class="muted">Observed single-slice benchmarks on <code>macos/aarch64</code> (Apple M1 Max, <code>v0.7.1</code>): <code>50,000</code> BLAKE3 <code>0x62</code> frames in <code>3.73 ms</code> (<code>13.39M frames/s</code>), <code>0.227 us</code> O(1) Engram lookup; <code>1024x4096</code> slice <code>820 KiB</code> pack5 vs <code>864 KiB</code> TQ1_0 vs <code>1,056 KiB</code> TQ2_0 vs <code>8,192 KiB</code> FP16 (Maple CPU 2-bit <code>126.4 us</code>, pack5 <code>704.3 us</code>, <code>max_err=0.00000</code>). Compares weight-slice packing/matvec only, not total RSS or integrated throughput.</p>
         <pre><code>llama-server -hf deepgrove/maple-preview --port 8080
 aristotele --provider maple app</code></pre>
       </article>
@@ -387,7 +387,28 @@ aristotele --provider maple app</code></pre>
       </article>
       <article class="card">
         <h3><span>Allowlisted CLIs &amp; 0600 Storage</span><span class="pill good">SEC-05 / SEC-06</span></h3>
-        <p class="muted">Subprocess bridges restricted to <code>claude</code>/<code>gemini</code>/<code>codex</code>/<code>ollama</code>, symlink-skipping workspace jail, <code>/dev/urandom</code> WAL key entropy, and atomic <code>0600</code> state writes.</p>
+        <p class="muted">Subprocess bridges restricted to <code>claude</code>/<code>gemini</code>/<code>codex</code>/<code>ollama</code>, symlink-skipping workspace jail, <code>/dev/urandom</code> WAL key entropy, atomic <code>0600</code> writes, and explicit security boundaries documented in <a href="https://github.com/8b-is/aristotele/blob/main/SECURITY.md" rel="noopener noreferrer">SECURITY.md</a>.</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="methodology" class="sec" aria-labelledby="meth-title">
+    <div class="sec-head">
+      <h2 id="meth-title">Scope, Quantization Accounting &amp; Attribution</h2>
+      <p>Clear boundaries separating implemented engineering behavior, weight-encoding arithmetic, and independent conceptual inspiration.</p>
+    </div>
+    <div class="grid">
+      <article class="card">
+        <h3><span>Quantization &amp; Microbenchmark Scope</span><span class="pill">6 Workspace Crates</span></h3>
+        <p class="muted"><code>pack5</code> uses <code>1.60</code> bits/trit (<code>5</code> trits/byte vs. <code>log2(3) &approx; 1.585</code> Shannon bound); <code>TQ1_0</code> is <code>1.6875</code> bpw and <code>TQ2_0</code> is <code>2.0625</code> bpw. Ternary storage implies no formal link to 3-valued logic, and single-slice <code>1024x4096</code> memory comparisons exclude total resident RSS, KV cache, activations, and end-to-end perplexity.</p>
+      </article>
+      <article class="card">
+        <h3><span>Implemented Today vs. Non-Goals</span><span class="pill gold">Epistemic Restraint</span></h3>
+        <p class="muted">Implemented: local/hybrid routing, universal empty-prompt refusal (<code>F_REFUSE_ALL = 0</code>), keyed-MAC <code>SPHIST/1</code> logs, <code>OSPOP1</code> payload-digest verification, and lossy heuristic trace/JSONL compaction. Non-goals: automated RL weight training loops, distributed ACID transactions, or bare-metal OS kernel replacement inside the OS-hosted CLI.</p>
+      </article>
+      <article class="card">
+        <h3><span>Attribution &amp; Non-Endorsement Notice</span><span class="pill">Flyxion</span></h3>
+        <p class="muted">Some internal identifiers (<code>aristotele-spherepop</code>, <code>SpherepopOp</code>) drew loose conceptual inspiration from <strong>Flyxion</strong>'s essays on event-sourced semantics. Aristotele is an independent <code>8b-is</code> project with no affiliation, collaboration, or endorsement from Flyxion.</p>
       </article>
     </div>
   </section>
@@ -406,14 +427,14 @@ aristotele --provider maple app</code></pre>
     </details>
     <details>
       <summary>What platforms and targets does Aristotele compile for?</summary>
-      <p>macOS Apple Silicon (<code>aarch64-apple-darwin</code>), Linux static musl (<code>aarch64-unknown-linux-musl</code>), macOS Intel (<code>x86_64-apple-darwin</code>), and bare-metal <code>#![no_std]</code> (<code>aarch64-unknown-none</code>) on <code>aristotele-engine</code> &amp; kernel crates.</p>
+      <p>The OS-hosted CLI/Studio binary targets macOS Apple Silicon (<code>aarch64-apple-darwin</code>), Linux static musl (<code>aarch64-unknown-linux-musl</code>), macOS Intel (<code>x86_64-apple-darwin</code>), and Windows, while the three internal core crates build <code>#![no_std]</code> on <code>aarch64-unknown-none</code>.</p>
     </details>
   </section>
 </main>
 
 <footer class="foot">
   <div class="wrap foot-row">
-    <div><strong>Aristotele v0.7.0</strong> &middot; Sovereign Hybrid AI Runtime by <a href="https://github.com/8b-is" rel="noopener noreferrer">8b-is</a></div>
+    <div><strong>Aristotele v0.7.1</strong> &middot; Hybrid AI Runtime &amp; Studio by <a href="https://github.com/8b-is" rel="noopener noreferrer">8b-is</a></div>
     <div style="display:flex;gap:14px;flex-wrap:wrap">
       <a href="./studio.html">Studio</a>
       <a href="./llms.txt">llms.txt</a>

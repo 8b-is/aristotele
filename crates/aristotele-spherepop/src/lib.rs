@@ -1,11 +1,11 @@
-//! `aristotele-spherepop`: `#![no_std]`, zero-dependency causal kernel for Aristotele.
+//! `aristotele-spherepop`: `#![no_std]`, zero-dependency audit-log and capability crate for Aristotele.
 //!
-//! Enforces:
-//! - Reference-exact pure-Rust BLAKE3 hashing and keyed MACs (`blake3`).
-//! - 64-byte `0x62`-gated `BeehiveLitanyFrame64` witness frames (`frame`).
-//! - `honest-auth` 4-rung capability tokens: *Reasons Are Not Permissions* (`auth`).
-//! - Append-only `SPHIST/1` event-sourced ledger where `REFUSE` advances the audit
-//!   history without mutating world state (`sphist`).
+//! Provides:
+//! - Pure-Rust BLAKE3 hashing and keyed MACs (`blake3`).
+//! - 64-byte `0x62`-tagged [`AuditFrame64`] fixed-size wire headers (`frame`).
+//! - 4-rung capability tokens for local policy checks (`auth`; validation is separate from execution truth).
+//! - Append-only `SPHIST/1` hash-chained log where `REFUSE` advances the audit chain
+//!   without mutating the tracked state hash (`sphist`; log replay checks local MACs/hashes only).
 
 #![cfg_attr(not(feature = "std"), no_std)]
 

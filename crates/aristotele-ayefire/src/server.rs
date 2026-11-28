@@ -726,12 +726,12 @@ fn handle_a2a_agent_card(runtime: &AristoteleRuntime) -> HttpResponse {
     HttpResponse::json(
         200,
         &JsonValue::obj(vec![
-            ("name", JsonValue::Str("Aristotele Sovereign BeeHive".to_string())),
+            ("name", JsonValue::Str("Aristotele".to_string())),
             ("version", JsonValue::Str(env!("CARGO_PKG_VERSION").to_string())),
             (
                 "description",
                 JsonValue::Str(
-                    "OS-agnostic zero-dep Rust Sovereign Assistant powered by kolibry, SPHIST/1 0x62 witnesses, F_TOSS BeeHive routing, and persistent default memory."
+                    "OS-agnostic zero-dep safe Rust AI assistant and hybrid Studio with kolibry ternary kernels, SPHIST/1 MAC logs, capability rungs, and persistent memory."
                         .to_string(),
                 ),
             ),

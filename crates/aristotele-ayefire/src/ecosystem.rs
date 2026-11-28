@@ -26,7 +26,7 @@ pub const ECOSYSTEM_INTEGRATIONS: &[EcosystemIntegration] = &[
     EcosystemIntegration {
         name: "omnispherepop (ospop)",
         repo: "https://github.com/8b-is/omnispherepop",
-        role: "1.58-bit ternary PTQ, 1D/2D Walsh-Hadamard, portable .ospop.safetensors RLVR delta patches & 11-tool MCP",
+        role: "Ternary (pack5 / TQ) PTQ, Walsh-Hadamard, .ospop.safetensors delta patches & 11-tool MCP",
         wire_mode: "linked-in-process + cli",
         bin_candidates: &["ospop"],
         mcp_hint: "Compiled via kolibry_core::ospop_* + aristotele-hiverl .ospop capsules",
@@ -74,15 +74,15 @@ pub const ECOSYSTEM_INTEGRATIONS: &[EcosystemIntegration] = &[
     EcosystemIntegration {
         name: "wupz",
         repo: "https://github.com/8b-is/wupz",
-        role: "0x62 cache-line-aligned 64-byte Beehive Litany wire framing",
+        role: "0x62 cache-line-aligned 64-byte AuditFrame64 wire framing",
         wire_mode: "wire-protocol-native",
         bin_candidates: &["wupz"],
-        mcp_hint: "BeehiveLitanyFrame64 enforced on every Sphinx/SPHIST event",
+        mcp_hint: "AuditFrame64 fixed headers recorded on SPHIST/1 WAL entries",
     },
     EcosystemIntegration {
         name: "kompress-ultra",
         repo: "https://github.com/peterlodri-sec/kompress-ultra",
-        role: "Originist g=0 + Archivist asymmetric T_crit trace compaction",
+        role: "gen=0 provenance filter + lossy heuristic T_crit trace compaction",
         wire_mode: "linked-in-process",
         bin_candidates: &["kompress"],
         mcp_hint: "Implemented in aristotele-hiverl::kompress",
@@ -90,7 +90,7 @@ pub const ECOSYSTEM_INTEGRATIONS: &[EcosystemIntegration] = &[
     EcosystemIntegration {
         name: "RustyNanoKVM",
         repo: "https://github.com/8b-is/RustyNanoKVM",
-        role: "Rust IP-KVM with MCP server for remote bare-metal machine control",
+        role: "Rust IP-KVM with MCP server for remote physical host control",
         wire_mode: "mcp-stdio / http-mcp",
         bin_candidates: &["rusty-nanokvm", "RustyNanoKVM"],
         mcp_hint: "Connect via aristotele mcp-call under Rung2ToolExec",
@@ -106,7 +106,7 @@ pub const ECOSYSTEM_INTEGRATIONS: &[EcosystemIntegration] = &[
     EcosystemIntegration {
         name: "colibri / ayeos / ayeos-rpi",
         repo: "https://github.com/8b-is/colibri",
-        role: "Hierarchical NVMe MoE & bare-metal kernel8 / Raspberry Pi edge runtime",
+        role: "Hierarchical NVMe MoE & #![no_std] kernel8 / Raspberry Pi edge runtime",
         wire_mode: "kolibry-tier + #![no_std]",
         bin_candidates: &["colibri", "ayeos"],
         mcp_hint: "Shared kolibry-tier scheduler + aarch64-unknown-none core",
@@ -357,7 +357,7 @@ pub const BUILTIN_SKILLS: &[BuiltinSkill] = &[
         id: "rust-nostd-reviewer",
         name: "Zero-Unsafe #![no_std] Code Reviewer",
         category: "Engineering",
-        summary: "Audit Rust & bare-metal code for safety, #![no_std] compatibility, and algorithmic clarity.",
+        summary: "Audit Rust & #![no_std] code for safety, zero-unsafe compliance, and algorithmic clarity.",
         prompt_template: "Review this Rust snippet or architecture for zero-unsafe compliance, #![no_std] embedded portability, constant-time security checks, and clean separation of concerns:",
     },
 ];

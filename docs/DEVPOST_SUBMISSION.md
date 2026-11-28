@@ -1,6 +1,6 @@
 # Devpost Submission Kit — #BuildHybridAI 2026
 
-> Ready-to-paste Devpost copy, architecture overview, judging-criteria alignment, and 2-minute demo script for **Aristotele `v0.7.0` — Hybrid AI Studio**.
+> Ready-to-paste Devpost copy, architecture overview, judging-criteria alignment, and 2-minute demo script for **Aristotele `v0.7.1` — Hybrid AI Studio**.
 
 ---
 
@@ -22,7 +22,7 @@ AI assistants today force an uncomfortable trade-off:
 1. **Cloud-only apps** leak private personal notes, local files, and everyday prompts to remote servers and fail whenever Wi-Fi drops.
 2. **Local-only tools** require terminal wizardry, struggle on complex multimodal reasoning, and rarely ship a warm UI anyone outside systems engineering wants to use.
 
-We built **Aristotele `v0.7.0`** to erase that boundary: **on-device first when private or offline, seamless cloud Gemini escalation when complexity or scale demands it — inside one calm, security-hardened multi-session studio with unified long-term memory and local Maple 20B-A1B ternary MoE support.**
+We built **Aristotele `v0.7.1`** to erase that boundary: **on-device first when private or offline, seamless cloud Gemini escalation when complexity or scale demands it — inside one calm, security-hardened multi-session studio with unified long-term memory and local Maple 20B-A1B ternary MoE support.**
 
 ---
 

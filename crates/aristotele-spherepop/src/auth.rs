@@ -1,4 +1,8 @@
-//! `honest-auth` 4-rung capability tokens enforcing *Reasons Are Not Permissions*.
+//! 4-rung capability tokens separating policy authorization from execution reasons.
+//!
+//! [`verify_capability`] checks local token MAC integrity, requested capability rung,
+//! scope hash, and optional unix-epoch expiration. It does not prove execution correctness
+//! or prevent cross-invocation replay without an external nonce ledger.
 
 use crate::blake3::{ct_eq_24, hash_24, keyed_mac_24};
 
@@ -65,7 +69,7 @@ impl AuthRefusal {
     }
 }
 
-/// Signed capability witness gating execution (`#Commit = #ValidWitness`).
+/// Signed local capability token gating tool and network rung checks.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct CapabilityToken {
     pub nonce: u64,

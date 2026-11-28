@@ -24,13 +24,13 @@ pub struct ToolSpec {
 pub const BUILTIN_TOOLS: &[ToolSpec] = &[
     ToolSpec {
         name: "engram_lookup",
-        description: "Probe O(1) hash-addressed Engram memory for settled Originist answers.",
+        description: "Probe O(1) hash-addressed Engram memory for pinned direct-execution responses.",
         required_rung: CapabilityRung::Rung0ReadOnly,
         input_schema_json: r#"{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}"#,
     },
     ToolSpec {
         name: "sphist_status",
-        description: "Inspect deterministic SPHIST/1 causal audit head, world hash, and refusal counts.",
+        description: "Inspect SPHIST/1 append-only audit head, state hash, and refusal counts.",
         required_rung: CapabilityRung::Rung0ReadOnly,
         input_schema_json: r#"{"type":"object","properties":{}}"#,
     },

@@ -1,8 +1,13 @@
-//! Append-only `SPHIST/1` event-sourced causal history ledger (`#![no_std]` + optional `std` WAL).
+//! Append-only `SPHIST/1` hash-chained audit log (`#![no_std]` + optional `std` WAL).
+//!
+//! Records execution and policy events in sequential append order. Ordering in an append-only
+//! log records sequence lineage rather than establishing semantic causal validity, and
+//! [`SphistLedger::replay_verify`] / [`replay_slice`] verify local log structure, keyed MACs,
+//! and payload hashes rather than reproducing external filesystem or network side effects.
 
 use crate::blake3::{ct_eq_24, hash_24};
 use crate::frame::{
-    BeehiveLitanyFrame64, FrameParams, SpherepopOp, seal_litany_wire_64b, verify_litany_wire_64b,
+    AuditFrame64, FrameParams, SpherepopOp, seal_audit_frame_64b, verify_audit_frame_64b,
 };
 
 /// 8-byte binary header magic for persistent `SPHIST/1` write-ahead logs.
@@ -11,12 +16,12 @@ pub const SPHIST_MAGIC: [u8; 8] = *b"SPHIST/1";
 /// Fixed byte length of a serialized [`SphistRecord`].
 pub const SPHIST_RECORD_BYTES: usize = 108;
 
-/// A single append-only causal event in `SPHIST/1`.
+/// A single append-only audit entry in `SPHIST/1`.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct SphistRecord {
     pub seq: u64,
     pub timestamp_ms: u64,
-    pub frame: BeehiveLitanyFrame64,
+    pub frame: AuditFrame64,
     pub payload_hash: [u8; 24],
     pub payload_len: u32,
 }
@@ -43,7 +48,7 @@ impl SphistRecord {
         ]);
         let mut frame_bytes = [0u8; 64];
         frame_bytes.copy_from_slice(&bytes[16..80]);
-        let frame = BeehiveLitanyFrame64::from_le_bytes(&frame_bytes)?;
+        let frame = AuditFrame64::from_le_bytes(&frame_bytes)?;
         let mut payload_hash = [0u8; 24];
         payload_hash.copy_from_slice(&bytes[80..104]);
         let payload_len = u32::from_le_bytes([bytes[104], bytes[105], bytes[106], bytes[107]]);
@@ -87,7 +92,7 @@ fn initial_genesis_hash(tag: &[u8]) -> [u8; 24] {
 }
 
 #[inline]
-fn advance_hash(prev: &[u8; 24], frame: &BeehiveLitanyFrame64, payload_hash: &[u8; 24]) -> [u8; 24] {
+fn advance_hash(prev: &[u8; 24], frame: &AuditFrame64, payload_hash: &[u8; 24]) -> [u8; 24] {
     let mut buf = [0u8; 24 + 64 + 24];
     buf[..24].copy_from_slice(prev);
     buf[24..88].copy_from_slice(&frame.to_le_bytes());
@@ -95,7 +100,7 @@ fn advance_hash(prev: &[u8; 24], frame: &BeehiveLitanyFrame64, payload_hash: &[u
     hash_24(&buf)
 }
 
-/// Event-sourced Spherepop ledger (`State_n = EVAL(e_0..e_n)`):
+/// Append-only `SPHIST/1` audit log (`audit_head` / `world_state_hash`):
 /// zero-allocation fixed array under `#![no_std]`, heap `Vec` under `std` to avoid stack frames.
 pub struct SphistLedger<const MAX_EVENTS: usize> {
     #[cfg(not(feature = "std"))]
@@ -179,10 +184,10 @@ impl<const MAX_EVENTS: usize> SphistLedger<MAX_EVENTS> {
         self.records.iter()
     }
 
-    /// Append a new causal event, sealing a `0x62` frame chained to `audit_head`.
+    /// Append a new log entry, sealing an `AuditFrame64` chained to `audit_head`.
     ///
     /// Note: `params.parent_sphist` is overwritten with the current `audit_head` to
-    /// preserve strict causal monotonicity (`H <= H'`).
+    /// preserve sequential hash chaining across append operations.
     pub fn append(
         &mut self,
         key: &[u8; 32],
@@ -201,7 +206,7 @@ impl<const MAX_EVENTS: usize> SphistLedger<MAX_EVENTS> {
         }
 
         params.parent_sphist = self.audit_head;
-        let frame = seal_litany_wire_64b(key, params);
+        let frame = seal_audit_frame_64b(key, params);
         let payload_hash = hash_24(payload);
         let record = SphistRecord {
             seq: cur_len as u64,
@@ -242,7 +247,7 @@ impl<const MAX_EVENTS: usize> SphistLedger<MAX_EVENTS> {
         Ok(record)
     }
 
-    /// Deterministically replay all recorded events from genesis and verify every `0x62` seal.
+    /// Deterministically replay all recorded entries from genesis and verify local `0x62` MAC seals.
     pub fn replay_verify(&self, key: &[u8; 32]) -> Result<ReplaySummary, SphistError> {
         let mut expected_audit = initial_genesis_hash(b"SPHIST/1::AUDIT");
         let mut expected_world = initial_genesis_hash(b"SPHIST/1::WORLD");
@@ -262,7 +267,7 @@ impl<const MAX_EVENTS: usize> SphistLedger<MAX_EVENTS> {
             if !ct_eq_24(&rec.frame.parent_sphist, &expected_audit) {
                 return Err(SphistError::InvalidParentLink { seq: rec.seq });
             }
-            if !verify_litany_wire_64b(key, &rec.frame) {
+            if !verify_audit_frame_64b(key, &rec.frame) {
                 return Err(SphistError::InvalidWitnessSeal { seq: rec.seq });
             }
             if rec.frame.op == SpherepopOp::Collapse && rec.frame.toss_freedom != 1 {
@@ -368,7 +373,7 @@ pub fn replay_slice(
         if !ct_eq_24(&rec.frame.parent_sphist, &audit_head) {
             return Err(SphistError::InvalidParentLink { seq: rec.seq });
         }
-        if !verify_litany_wire_64b(key, &rec.frame) {
+        if !verify_audit_frame_64b(key, &rec.frame) {
             return Err(SphistError::InvalidWitnessSeal { seq: rec.seq });
         }
         let ph = hash_24(payload);
@@ -515,7 +520,7 @@ pub mod wal {
                 rec_buf.copy_from_slice(&bytes[pos..pos + SPHIST_RECORD_BYTES]);
                 pos += SPHIST_RECORD_BYTES;
                 let record = SphistRecord::from_le_bytes(&rec_buf).ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::InvalidData, "corrupt BeehiveLitanyFrame64")
+                    io::Error::new(io::ErrorKind::InvalidData, "corrupt AuditFrame64")
                 })?;
                 let plen = record.payload_len as usize;
                 if pos + plen > bytes.len() {
@@ -557,7 +562,7 @@ mod tests {
                     worker_mask: WORKER_LATENT,
                     origin_gen: 0,
                     toss_freedom: 8,
-                    scale_q16: 64,
+                    scale_q8: 64,
                     bfp64_fold: 0x1111,
                     parent_sphist: [0u8; 24],
                 },
@@ -577,7 +582,7 @@ mod tests {
                     worker_mask: WORKER_ENGRAM,
                     origin_gen: 0,
                     toss_freedom: 7,
-                    scale_q16: 0,
+                    scale_q8: 0,
                     bfp64_fold: 0x2222,
                     parent_sphist: [0u8; 24],
                 },
@@ -598,7 +603,7 @@ mod tests {
                 worker_mask: WORKER_LATENT,
                 origin_gen: 0,
                 toss_freedom: 4,
-                scale_q16: 64,
+                scale_q8: 64,
                 bfp64_fold: 0x3333,
                 parent_sphist: [0u8; 24],
             },
@@ -618,7 +623,7 @@ mod tests {
                     worker_mask: WORKER_LATENT | WORKER_ENGRAM,
                     origin_gen: 0,
                     toss_freedom: 1,
-                    scale_q16: 100,
+                    scale_q8: 100,
                     bfp64_fold: 0x4444,
                     parent_sphist: [0u8; 24],
                 },
@@ -651,7 +656,7 @@ mod tests {
                     worker_mask: WORKER_LATENT | WORKER_ENGRAM,
                     origin_gen: 0,
                     toss_freedom: 4,
-                    scale_q16: 32,
+                    scale_q8: 32,
                     bfp64_fold: 0x55AA,
                     parent_sphist: [0u8; 24],
                 },
@@ -667,7 +672,7 @@ mod tests {
                     worker_mask: WORKER_LATENT | WORKER_ENGRAM,
                     origin_gen: 0,
                     toss_freedom: 1,
-                    scale_q16: 32,
+                    scale_q8: 32,
                     bfp64_fold: 0x66BB,
                     parent_sphist: [0u8; 24],
                 },
@@ -714,7 +719,7 @@ mod tests {
                         worker_mask: WORKER_LATENT,
                         origin_gen: 0,
                         toss_freedom: 8,
-                        scale_q16: 64,
+                        scale_q8: 64,
                         bfp64_fold: 1,
                         parent_sphist: [0u8; 24],
                     },
@@ -743,7 +748,7 @@ mod tests {
                         worker_mask: WORKER_LATENT | WORKER_ENGRAM,
                         origin_gen: 0,
                         toss_freedom: 1,
-                        scale_q16: 64,
+                        scale_q8: 64,
                         bfp64_fold: 2,
                         parent_sphist: [0u8; 24],
                     },

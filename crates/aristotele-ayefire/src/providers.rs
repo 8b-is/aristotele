@@ -48,7 +48,7 @@ pub struct ProviderPreset {
 pub const PROVIDER_PRESETS: &[ProviderPreset] = &[
     ProviderPreset {
         id: "kolibry",
-        display_name: "Kolibry Bare-Metal + Engram (In-Process)",
+        display_name: "Kolibry Ternary + Engram (In-Process)",
         dialect: ProviderDialect::LocalKolibry,
         base_url: "local://kolibry",
         default_model: "kolibry-pack5",

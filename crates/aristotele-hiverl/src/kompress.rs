@@ -1,15 +1,21 @@
-//! `kompress`-style 6-role trace funnel (`Pruner -> Rewriter -> Circulator -> Composer + Originist + Archivist`).
+//! Heuristic lossy trace compaction (`Pruner -> Rewriter -> Circulator -> Composer`)
+//! with provenance filtering (`origin_gen == 0`) and compression ratio auditing.
+//!
+//! Note: This module implements lossy heuristic text compaction and JSONL export only;
+//! it does NOT guarantee lossless evidentiary preservation, optimality, or automated model weight updates.
 
 use aristotele_spherepop::Blake3Hasher;
 use kolibry_core::Q16_ONE;
 
-/// Asymmetric loss weight `lambda = 3.0` protecting critical paths, exit codes, and symbols.
+/// Heuristic token weighting factor `lambda = 3.0` boosting paths, exit codes, and identifiers.
 pub const LAMBDA_Q16: i32 = 3 * Q16_ONE;
 
-/// Target asymptotic keep ratio `1 / pi ≈ 0.3183` in Q15.16 (`20860 / 65536`).
-pub const TARGET_KEEP_RATIO_Q16: i32 = 20_860;
+/// Empirical ~1/3 (`33.3%`, `21845 / 65536` in Q15.16) soft byte-budget heuristic for filler pruning.
+///
+/// Not a mathematically optimal information bound or evidentiary guarantee.
+pub const TARGET_KEEP_RATIO_Q16: i32 = 21_845;
 
-/// Raw BeeHive episode submitted to the HIVE-RL funnel.
+/// Raw execution episode submitted to trace compaction & JSONL export.
 #[derive(Copy, Clone, Debug)]
 pub struct TraceEpisode<'a> {
     pub episode_id: u64,
@@ -22,18 +28,18 @@ pub struct TraceEpisode<'a> {
     pub reasoning: &'a str,
 }
 
-/// Reason an episode is blocked from entering HIVE-RL gradients (`Originist` anti-drift gate).
+/// Reason an episode is rejected from compacted skill/trajectory export.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum HiveRlReject {
-    /// Reject `g > 0` self-summaries to prevent autophagous weight collapse.
+    /// Reject `gen > 0` self-summarized records; requires `origin_gen == 0` provenance only.
     NonOriginist { origin_gen: u8 },
-    /// Reject traces without a verified `0x62` Spherepop witness (`#Commit = #ValidWitness`).
+    /// Reject traces whose local `0x62` MAC check did not verify.
     MissingWitness,
     /// Output buffer too small in `#![no_std]` fixed-buffer mode.
     BufferTooSmall,
 }
 
-/// Quantitative audit trail emitted by the `Archivist` role.
+/// Quantitative audit summary recorded alongside compacted output (does not imply semantic sufficiency).
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct ArchivistMetrics {
     pub raw_bytes: usize,
@@ -47,7 +53,9 @@ pub struct ArchivistMetrics {
     pub compacted_digest_24: [u8; 24],
 }
 
-/// Enforce `Originist` (`g = 0` + valid witness) gating before any compaction or training.
+/// Check `origin_gen == 0` provenance and local MAC validity before trace compaction.
+///
+/// Provenance at generation `0` indicates a direct trace rather than a self-summary; it does not prove semantic truth.
 #[inline]
 pub fn verify_originist(ep: &TraceEpisode<'_>) -> Result<(), HiveRlReject> {
     if !ep.witness_valid {
@@ -143,7 +151,7 @@ fn append_bytes(buf: &mut [u8], pos: &mut usize, src: &[u8]) -> Result<(), HiveR
     Ok(())
 }
 
-/// Compact an `Originist g=0` episode into a fixed caller buffer (`#![no_std]`, zero alloc).
+/// Lossy heuristic compaction of a `gen = 0` episode into a caller buffer (`#![no_std]`, zero alloc).
 pub fn compact_trace_no_std(
     ep: &TraceEpisode<'_>,
     out_buf: &mut [u8],
@@ -239,7 +247,7 @@ mod host_impl {
         pub metrics: ArchivistMetrics,
     }
 
-    /// Run full 6-role `kompress` compaction with `Originist` (`g=0`) and `Archivist` auditing.
+    /// Run lossy heuristic trace compaction with `origin_gen == 0` provenance filtering.
     pub fn compact_episode(ep: &TraceEpisode<'_>) -> Result<CompactedTrace, HiveRlReject> {
         verify_originist(ep)?;
 
