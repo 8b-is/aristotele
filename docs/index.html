@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Aristotele v0.5.0 — Personal Sovereign OS-Agnostic AI Assistant</title>
-<meta name="description" content="Zero-dependency Rust AI assistant with Hermes-style chat sessions, built-in MemPalace + Honcho memory, 6 curated themes, Auto-Detect Local AI, 12.4M/s 0x62 seals, and kolibry Metal/ASM acceleration.">
+<title>Aristotele v0.6.0 — Personal Sovereign & Firebase Hybrid AI Studio</title>
+<meta name="description" content="Zero-dependency Rust AI assistant + Firebase AI Logic Hybrid Inference (Gemini Nano on-device + Cloud Gemini 2.5 Flash/Pro), Multimodal chat, MemPalace + Honcho memory, 6 curated themes, and kolibry Metal/ASM acceleration.">
 <style>
 :root{
   --bg:#090b0f;--bg2:#10141c;--card:#141923;--line:#232b3b;
@@ -60,25 +60,26 @@ footer{margin-top:48px;padding:28px 0 42px;border-top:1px solid var(--line);colo
 <body>
 <div class="wrap">
   <nav>
-    <div class="brand"><span class="hex">0x62</span> Aristotele <span class="tag tag-gold">v0.5.0</span></div>
+    <div class="brand"><span class="hex">0x62</span> Aristotele <span class="tag tag-gold">v0.6.0</span></div>
     <div class="nav-links">
+      <a href="./studio.html">Live Studio</a>
       <a href="#install">Install</a>
-      <a href="#studio">Studio &amp; TUI</a>
+      <a href="#studio">Hybrid Studio</a>
       <a href="#memory">MemPalace + Honcho</a>
       <a href="#providers">Providers</a>
-      <a href="#ecosystem">8b-is Stack</a>
       <a href="https://github.com/8b-is/aristotele">GitHub</a>
-      <a href="https://github.com/8b-is/aristotele/releases/tag/v0.5.0">Releases</a>
+      <a href="https://github.com/8b-is/aristotele/releases/tag/v0.6.0">Releases</a>
     </div>
   </nav>
 
   <header class="hero" id="install">
-    <div class="pill">Zero crates.io deps · 0 unsafe in workspace · #![no_std] core · 1.2 MiB stripped · OS-agnostic</div>
-    <h1>Personal Sovereign AI for Local Metal, Bare-Metal, and Every Cloud Model.</h1>
+    <div class="pill">#BuildHybridAI 2026 · Firebase AI Logic (Gemini Nano + Cloud Gemini 2.5) · 0 crates.io deps · 1.2 MiB</div>
+    <h1>Hybrid Sovereign AI: On-Device First, Cloud Gemini When Needed.</h1>
     <p class="sub">
-      One <code>1.2 MiB</code> binary uniting Hermes-style multi-session chat, built-in
-      <strong>MemPalace + Honcho</strong> memory, <strong>6 curated themes</strong>, 1-click local AI detection,
-      <a href="https://github.com/8b-is/kolibry">kolibry</a> ASM/Metal/PM4 inference, and home-scoped <code>SPHIST/1</code> audit seals.
+      One calm Studio powered by <strong>Firebase AI Logic v13.4.0</strong> (Chrome <strong>Gemini Nano</strong>
+      on-device + Cloud <code>gemini-2.5-flash</code> / <code>gemini-2.5-pro</code> escalation &amp; Multimodal images),
+      grounded in a <code>1.2 MiB</code> zero-dependency Rust core with <strong>MemPalace + Honcho</strong> memory,
+      <strong>6 themes</strong>, and <a href="https://github.com/8b-is/kolibry">kolibry</a> Metal/NEON kernels.
     </p>
 
     <div class="install-box">
@@ -95,46 +96,47 @@ footer{margin-top:48px;padding:28px 0 42px;border-top:1px solid var(--line);colo
     </div>
 
     <div class="cta-row">
-      <a class="btn btn-primary" href="https://github.com/8b-is/aristotele/releases/tag/v0.5.0">Download v0.5.0</a>
+      <a class="btn btn-primary" href="./studio.html">Try Live Hybrid Studio</a>
+      <a class="btn btn-ghost" href="https://github.com/8b-is/aristotele/releases/tag/v0.6.0">Download v0.6.0</a>
+      <a class="btn btn-ghost" href="https://github.com/8b-is/aristotele/blob/main/docs/DEVPOST_SUBMISSION.md">Devpost Kit</a>
       <a class="btn btn-ghost" href="https://github.com/8b-is/aristotele">View Source on GitHub</a>
-      <a class="btn btn-ghost" href="https://github.com/8b-is/aristotele/blob/main/CONTRIBUTING.md">Contributing</a>
     </div>
   </header>
 
   <div class="stats">
     <div class="stat">
-      <div class="num">12.43M / sec</div>
-      <div class="lbl"><code>0x62</code> BLAKE3-256 wire seals (<code>4.02 ms</code> / 50k frames on M1 Max, +51% in v0.5)</div>
+      <div class="num">Firebase + Local</div>
+      <div class="lbl"><code>firebasejs/13.4.0</code> hybrid router (<code>PREFER_ON_DEVICE</code> Gemini Nano + Gemini 2.5)</div>
     </div>
     <div class="stat">
-      <div class="num">0.230 µs</div>
-      <div class="lbl"><code>O(1)</code> Engram lookup with canonical <code>pack5</code> fingerprints</div>
+      <div class="num">0.448 µs</div>
+      <div class="lbl"><code>O(1)</code> Engram lookup with canonical <code>pack5</code> fingerprints &amp; 1-click unpin</div>
     </div>
     <div class="stat">
-      <div class="num">2.53 µs</div>
+      <div class="num">5.56 µs</div>
       <div class="lbl">Complete <code>F_TOSS</code> 9-step BeeHive deliberation + <code>SPHIST/1</code> WAL commit</div>
     </div>
     <div class="stat">
-      <div class="num">MemPalace + 6 Themes</div>
-      <div class="lbl">Honcho dialectic memory, spatial Wings/Rooms, Temporal KG &amp; 23 model presets</div>
+      <div class="num">6.74M / sec</div>
+      <div class="lbl"><code>0x62</code> BLAKE3-256 wire seals (<code>7.41 ms</code> / 50k frames) · MemPalace + 6 Themes</div>
     </div>
   </div>
 
   <section id="studio">
-    <h2>Clean Multi-Session Studio &amp; 6-Tab TUI</h2>
-    <p class="sec-sub">Run <code>aristotele app</code> for the friendly browser Studio (or <code>aristotele tui</code> in any terminal) — built to pass the non-tech barrier on first launch, with Developer Mode telemetry on demand.</p>
+    <h2>Firebase AI Logic Hybrid Studio &amp; 6-Tab TUI</h2>
+    <p class="sec-sub">Open the zero-install <a href="./studio.html">Live Hybrid Studio</a> directly in your browser (with Firebase Hosting scaffold in <code>firebase-app/</code>), or run <code>aristotele app</code> locally for full filesystem memory, MCP tools, and sovereign compute.</p>
     <div class="grid-3">
       <div class="card">
-        <h3>Hermes-Style Chat Sessions <span class="tag tag-gold">New in v0.4</span></h3>
-        <p>Start multiple conversations in the sidebar, pin favorites, rename anytime, and let Aristotele carry context cleanly across turns without raw terminal noise.</p>
+        <h3>Firebase Hybrid Routing <span class="tag tag-gold">New in v0.6</span></h3>
+        <p>Official <code>firebasejs/13.4.0</code> router supporting <code>PREFER_ON_DEVICE</code> Gemini Nano, streaming Cloud Gemini 2.5 Flash/Pro, Multimodal images, App Check, and a live Privacy Meter.</p>
       </div>
       <div class="card">
-        <h3>MemPalace + Honcho Built-In <span class="tag">Complete Memory</span></h3>
-        <p>Remember anything naturally as you talk, browse structured Wings &amp; Rooms, track Knowledge Graph facts over time, and edit Markdown notes in one unified Memory Hub.</p>
+        <h3>MemPalace + Honcho Built-In <span class="tag">Grounded Memory</span></h3>
+        <p>Remember anything naturally, browse Wings &amp; Rooms, unpin stale Engrams cleanly, and ground relevant personal context directly into Firebase Hybrid prompts via <code>/v1/memory/context</code>.</p>
       </div>
       <div class="card">
-        <h3>Auto-Detect &amp; 6 Themes <span class="tag">Non-Tech Ready</span></h3>
-        <p>Connect running Ollama/LM Studio in 1 click, paste OpenAI/Claude/Gemini keys safely in-app, and pick your favorite dark, light, or high-contrast theme.</p>
+        <h3>Clean Non-Tech SVG Studio <span class="tag">6 Themes</span></h3>
+        <p>Hermes-style multi-session chat, crisp SVG navigation, 1-click Local AI detection, paste-JSON Firebase setup, and 6 themes from Daylight Paper to High Contrast.</p>
       </div>
     </div>
   </section>
@@ -202,14 +204,14 @@ footer{margin-top:48px;padding:28px 0 42px;border-top:1px solid var(--line);colo
 
   <section>
     <h2>Quick Start &amp; Doctor Check (Apple M1 Max, <code>macos/aarch64</code>)</h2>
-<pre class="term">$ aristotele app      # Launches Studio WebApp at http://127.0.0.1:1337/
+<pre class="term">$ aristotele app      # Launches Hybrid Studio WebApp at http://127.0.0.1:1337/
 $ aristotele tui      # Opens 6-tab terminal dashboard
 $ aristotele doctor
-Aristotele Doctor (v0.5.0)
+Aristotele Doctor (v0.6.0)
   Platform:  os=macos arch=aarch64 cpu=aarch64-neon-4row-sdot gpu=apple-metal-lut-1cb (metal=true) threads=10
   Home dir:  ~/.aristotele (initialized · home-scoped sovereign.key)
   WAL audit: OK (persistent across working directories)
-  Providers: 23 presets + 1-click Auto-Detect Local AI
+  Hybrid AI: Firebase AI Logic (PREFER_ON_DEVICE + Gemini 2.5) · 23 local/cloud presets
   Memory:    MemPalace (Wings/Rooms/KG/Tunnels/Diary) + Honcho + MEMORY.md</pre>
   </section>
 

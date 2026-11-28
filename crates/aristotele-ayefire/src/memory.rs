@@ -21,6 +21,99 @@ You run on deterministic `SPHIST/1` + `0x62` causal witnesses, `F_TOSS` 9-step a
 and `kolibry` bare-metal ternary + `omnispherepop` `pack5` acceleration.\n\
 Reasons are never permissions: tool effects execute only with valid `honest-auth` witnesses.\n";
 
+/// Persisted Firebase AI Logic hybrid routing configuration stored in `<home>/config.json`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FirebaseHybridConfig {
+    pub enabled: bool,
+    pub api_key: String,
+    pub auth_domain: String,
+    pub project_id: String,
+    pub app_id: String,
+    pub backend: String,
+    pub inference_mode: String,
+    pub cloud_model: String,
+    pub app_check_site_key: String,
+    pub app_check_debug: bool,
+}
+
+impl Default for FirebaseHybridConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            api_key: String::new(),
+            auth_domain: String::new(),
+            project_id: String::new(),
+            app_id: String::new(),
+            backend: "google_ai".to_string(),
+            inference_mode: "prefer_on_device".to_string(),
+            cloud_model: "gemini-2.5-flash".to_string(),
+            app_check_site_key: String::new(),
+            app_check_debug: true,
+        }
+    }
+}
+
+impl FirebaseHybridConfig {
+    pub fn to_json(&self) -> JsonValue {
+        JsonValue::obj(vec![
+            ("enabled", JsonValue::Bool(self.enabled)),
+            ("api_key", JsonValue::Str(self.api_key.clone())),
+            ("auth_domain", JsonValue::Str(self.auth_domain.clone())),
+            ("project_id", JsonValue::Str(self.project_id.clone())),
+            ("app_id", JsonValue::Str(self.app_id.clone())),
+            ("backend", JsonValue::Str(self.backend.clone())),
+            ("inference_mode", JsonValue::Str(self.inference_mode.clone())),
+            ("cloud_model", JsonValue::Str(self.cloud_model.clone())),
+            (
+                "app_check_site_key",
+                JsonValue::Str(self.app_check_site_key.clone()),
+            ),
+            ("app_check_debug", JsonValue::Bool(self.app_check_debug)),
+        ])
+    }
+
+    pub fn from_json(val: &JsonValue) -> Self {
+        let mut c = Self::default();
+        if let Some(b) = val.get("enabled").and_then(|v| v.as_bool()) {
+            c.enabled = b;
+        }
+        if let Some(s) = val.get("api_key").and_then(|v| v.as_str()) {
+            c.api_key = s.trim().to_string();
+        }
+        if let Some(s) = val.get("auth_domain").and_then(|v| v.as_str()) {
+            c.auth_domain = s.trim().to_string();
+        }
+        if let Some(s) = val.get("project_id").and_then(|v| v.as_str()) {
+            c.project_id = s.trim().to_string();
+        }
+        if let Some(s) = val.get("app_id").and_then(|v| v.as_str()) {
+            c.app_id = s.trim().to_string();
+        }
+        if let Some(s) = val.get("backend").and_then(|v| v.as_str())
+            && !s.trim().is_empty()
+        {
+            c.backend = s.trim().to_string();
+        }
+        if let Some(s) = val.get("inference_mode").and_then(|v| v.as_str())
+            && !s.trim().is_empty()
+        {
+            c.inference_mode = s.trim().to_string();
+        }
+        if let Some(s) = val.get("cloud_model").and_then(|v| v.as_str())
+            && !s.trim().is_empty()
+        {
+            c.cloud_model = s.trim().to_string();
+        }
+        if let Some(s) = val.get("app_check_site_key").and_then(|v| v.as_str()) {
+            c.app_check_site_key = s.trim().to_string();
+        }
+        if let Some(b) = val.get("app_check_debug").and_then(|v| v.as_bool()) {
+            c.app_check_debug = b;
+        }
+        c
+    }
+}
+
 /// Persisted user configuration stored at `<home>/config.json`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct UserConfig {
@@ -31,6 +124,7 @@ pub struct UserConfig {
     pub theme: String,
     pub developer_mode: bool,
     pub provider_keys: Vec<(String, String)>,
+    pub firebase: FirebaseHybridConfig,
 }
 
 impl Default for UserConfig {
@@ -49,6 +143,7 @@ impl Default for UserConfig {
             theme: "midnight-honey".to_string(),
             developer_mode: false,
             provider_keys: Vec::new(),
+            firebase: FirebaseHybridConfig::default(),
         }
     }
 }
@@ -80,6 +175,7 @@ impl UserConfig {
             ("theme", JsonValue::Str(self.theme.clone())),
             ("developer_mode", JsonValue::Bool(self.developer_mode)),
             ("provider_keys", JsonValue::Obj(key_entries)),
+            ("firebase", self.firebase.to_json()),
         ])
     }
 
@@ -117,6 +213,9 @@ impl UserConfig {
                         .map(|s| (k.clone(), s.to_string()))
                 })
                 .collect();
+        }
+        if let Some(fb) = val.get("firebase") {
+            cfg.firebase = FirebaseHybridConfig::from_json(fb);
         }
         cfg
     }

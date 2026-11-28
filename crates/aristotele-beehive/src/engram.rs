@@ -308,6 +308,16 @@ impl<const CAP: usize, const FP_BYTES: usize> EngramTable<CAP, FP_BYTES> {
             None
         }
     }
+
+    pub fn remove_slot(&mut self, slot_idx: usize) -> bool {
+        if slot_idx < CAP && self.slots[slot_idx].occupied {
+            self.slots[slot_idx] = EngramSlot::empty();
+            self.entries = self.entries.saturating_sub(1);
+            true
+        } else {
+            false
+        }
+    }
 }
 
 #[cfg(feature = "std")]
@@ -395,6 +405,28 @@ pub mod store {
 
         pub fn entries(&self) -> Vec<&EngramRecord> {
             self.records.iter().flatten().collect()
+        }
+
+        /// Remove a promoted Engram by slot index and rebuild the hash table cleanly.
+        pub fn remove(&mut self, slot_idx: usize) -> bool {
+            if slot_idx >= self.records.len() || self.records[slot_idx].is_none() {
+                return false;
+            }
+            self.records[slot_idx] = None;
+            let kept: Vec<EngramRecord> = self.records.iter().flatten().cloned().collect();
+            self.table = EngramTable::new();
+            self.records = vec![None; 256];
+            for mut rec in kept {
+                if let Some(new_slot) = self.table.insert(
+                    rec.prompt_key.as_bytes(),
+                    rec.origin_gen,
+                    rec.witness_seal,
+                ) {
+                    rec.slot = new_slot;
+                    self.records[new_slot] = Some(rec);
+                }
+            }
+            true
         }
 
         /// Save Engram entries in portable escaped TSV (`slot\torigin\tskill\tseal_hex\tprompt\tresponse`).

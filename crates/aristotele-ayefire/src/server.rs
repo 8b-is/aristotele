@@ -5,7 +5,7 @@ use crate::ecosystem::probe_ecosystem;
 use crate::http::{HttpRequest, HttpResponse, format_openai_sse_chunks, read_http_request};
 use crate::json::JsonValue;
 use crate::mcp::handle_mcp_request;
-use crate::memory::ConnectorConfig;
+use crate::memory::{ConnectorConfig, FirebaseHybridConfig};
 use crate::runtime::{AristoteleRuntime, SettingsUpdate, epoch_secs, hex_encode};
 use crate::tools::BUILTIN_TOOLS;
 use crate::webapp::WEBAPP_HTML;
@@ -175,6 +175,10 @@ pub fn route_request(runtime: &AristoteleRuntime, req: &HttpRequest) -> HttpResp
         ("POST", "/v1/sessions/rename") => handle_session_rename(runtime, &req.body),
         ("POST", "/v1/sessions/pin") => handle_session_pin(runtime, &req.body),
         ("POST", "/v1/sessions/delete") => handle_session_delete(runtime, &req.body),
+        ("POST", "/v1/sessions/record") => handle_session_record(runtime, &req.body),
+        ("GET", "/v1/firebase") => HttpResponse::json(200, &runtime.firebase_config_json()),
+        ("POST", "/v1/firebase") => handle_firebase_post(runtime, &req.body),
+        ("POST", "/v1/memory/context") => handle_memory_context(runtime, &req.body),
         ("GET", "/v1/palace") => HttpResponse::json(200, &runtime.palace_snapshot_json()),
         ("POST", "/v1/palace/wing") => handle_palace_wing(runtime, &req.body),
         ("POST", "/v1/palace/drawer") => handle_palace_drawer_add(runtime, &req.body),
@@ -230,6 +234,7 @@ pub fn route_request(runtime: &AristoteleRuntime, req: &HttpRequest) -> HttpResp
             ]),
         ),
         ("POST", "/v1/engram") => handle_engram_promote(runtime, &req.body),
+        ("POST", "/v1/engram/delete") => handle_engram_delete(runtime, &req.body),
         _ => error_json(404, "unknown endpoint"),
     }
 }
@@ -1159,6 +1164,116 @@ fn handle_honcho_card_pin(runtime: &AristoteleRuntime, body: &[u8]) -> HttpRespo
     }
 }
 
+fn handle_firebase_post(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let cfg = FirebaseHybridConfig::from_json(&parsed);
+    match runtime.update_firebase_config(cfg) {
+        Ok(fb) => HttpResponse::json(
+            200,
+            &JsonValue::obj(vec![
+                ("ok", JsonValue::Bool(true)),
+                ("firebase", fb),
+                ("settings", runtime.settings_snapshot()),
+            ]),
+        ),
+        Err(e) => error_json(400, &e),
+    }
+}
+
+fn handle_memory_context(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = if body.is_empty() {
+        JsonValue::obj(vec![])
+    } else {
+        match parse_body_json(body) {
+            Ok(v) => v,
+            Err(r) => return r,
+        }
+    };
+    let sid = parsed.get("session_id").and_then(|v| v.as_str());
+    let q = parsed
+        .get("query")
+        .or_else(|| parsed.get("message"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    HttpResponse::json(200, &runtime.hybrid_context_json(sid, q))
+}
+
+fn handle_session_record(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let sid = parsed.get("session_id").and_then(|v| v.as_str());
+    let prompt = parsed
+        .get("message")
+        .or_else(|| parsed.get("prompt"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    let reply = parsed.get("reply").and_then(|v| v.as_str()).unwrap_or("");
+    if prompt.is_empty() || reply.is_empty() {
+        return error_json(400, "missing non-empty 'message' and 'reply'");
+    }
+    let source = parsed
+        .get("inference_source")
+        .and_then(|v| v.as_str())
+        .unwrap_or("on_device");
+    let model = parsed
+        .get("model")
+        .and_then(|v| v.as_str())
+        .unwrap_or("gemini-nano");
+    let latency_us = parsed
+        .get("latency_us")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(1000);
+    match runtime.record_hybrid_turn(sid, prompt, reply, source, model, latency_us) {
+        Ok(res) => HttpResponse::json(
+            200,
+            &JsonValue::obj(vec![
+                ("ok", JsonValue::Bool(true)),
+                ("session", res.session.to_json()),
+                ("sessions", runtime.list_sessions_json()),
+                ("message", res.reply_message.to_json()),
+                ("settings", runtime.settings_snapshot()),
+                ("honcho", runtime.honcho_snapshot_json()),
+                (
+                    "memory_saved",
+                    match res.reply_message.memory_saved {
+                        Some(m) => JsonValue::Str(m),
+                        None => JsonValue::Null,
+                    },
+                ),
+            ]),
+        ),
+        Err(e) => error_json(400, &e),
+    }
+}
+
+fn handle_engram_delete(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(slot) = parsed.get("slot").and_then(|v| v.as_u64()) else {
+        return error_json(400, "missing numeric 'slot'");
+    };
+    match runtime.delete_engram(slot as usize) {
+        Ok(true) => HttpResponse::json(
+            200,
+            &JsonValue::obj(vec![
+                ("ok", JsonValue::Bool(true)),
+                ("count", JsonValue::Int(runtime.engram_count() as i64)),
+                ("entries", runtime.list_engrams_json()),
+            ]),
+        ),
+        Ok(false) => error_json(404, "engram slot not found"),
+        Err(e) => error_json(400, &e),
+    }
+}
+
 fn handle_connector_upsert(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
     let parsed = match parse_body_json(body) {
         Ok(v) => v,
@@ -1749,5 +1864,87 @@ mod tests {
         }
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn firebase_hybrid_routing_and_engram_delete_roundtrip() {
+        let tmp = std::env::temp_dir().join(format!("aristotele_fb_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let mut cfg = RuntimeConfig::for_home_and_workspace(
+            Some(tmp.clone()),
+            std::env::current_dir().unwrap(),
+            CapabilityRung::Rung3ExternalNet,
+        );
+        cfg.engram_path = Some(tmp.join("sessions").join("engram.tsv"));
+        let rt = AristoteleRuntime::open(cfg).unwrap();
+
+        let fb_post = route_request(
+            &rt,
+            &HttpRequest {
+                method: "POST".to_string(),
+                path: "/v1/firebase".to_string(),
+                query: String::new(),
+                headers: Vec::new(),
+                body: br#"{"enabled":true,"api_key":"AIzaTest","project_id":"demo-hybrid","app_id":"1:1:web:1","inference_mode":"prefer_on_device","cloud_model":"gemini-2.5-flash"}"#.to_vec(),
+            },
+        );
+        assert_eq!(fb_post.status, 200);
+        assert!(String::from_utf8_lossy(&fb_post.body).contains("demo-hybrid"));
+
+        let seal = rt
+            .promote_engram("quick check", "instant cached answer", "demo")
+            .unwrap();
+        assert_eq!(seal.len(), 24);
+        assert_eq!(rt.engram_count(), 1);
+
+        let ctx = route_request(
+            &rt,
+            &HttpRequest {
+                method: "POST".to_string(),
+                path: "/v1/memory/context".to_string(),
+                query: String::new(),
+                headers: Vec::new(),
+                body: br#"{"query":"quick check"}"#.to_vec(),
+            },
+        );
+        assert_eq!(ctx.status, 200);
+        let ctx_body = String::from_utf8_lossy(&ctx.body);
+        assert!(ctx_body.contains("instant cached answer"));
+        let slot = JsonValue::parse(&ctx_body)
+            .unwrap()
+            .get("engram_hit")
+            .and_then(|e| e.get("slot"))
+            .and_then(|s| s.as_u64())
+            .unwrap();
+
+        let rec_local = route_request(
+            &rt,
+            &HttpRequest {
+                method: "POST".to_string(),
+                path: "/v1/sessions/record".to_string(),
+                query: String::new(),
+                headers: Vec::new(),
+                body: br#"{"message":"My name is Peter","reply":"Hi Peter! Running on Gemini Nano.","inference_source":"on_device","model":"gemini-nano","latency_us":180000}"#.to_vec(),
+            },
+        );
+        assert_eq!(rec_local.status, 200);
+        let rec_body = String::from_utf8_lossy(&rec_local.body);
+        assert!(rec_body.contains("\"on_device_turns\":1"));
+        assert!(rec_body.contains("firebase:on_device"));
+
+        let del = route_request(
+            &rt,
+            &HttpRequest {
+                method: "POST".to_string(),
+                path: "/v1/engram/delete".to_string(),
+                query: String::new(),
+                headers: Vec::new(),
+                body: format!(r#"{{"slot":{slot}}}"#).into_bytes(),
+            },
+        );
+        assert_eq!(del.status, 200);
+        assert_eq!(rt.engram_count(), 0);
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

@@ -1,0 +1,142 @@
+/**
+ * Aristotele x Firebase AI Logic Hybrid Router (#BuildHybridAI 2026)
+ *
+ * Official Web SDK module combining:
+ * - On-device Chrome Gemini Nano via Firebase AI Logic `InferenceMode`
+ * - Cloud fallback / escalation via `GoogleAIBackend` or `AgentPlatformBackend`
+ * - Multimodal `{ inlineData: { data, mimeType } }` parts
+ * - Streaming tokens via `generateContentStream` + `inferenceSource` telemetry
+ * - Optional Firebase App Check protection with localhost debug token support
+ */
+
+import { initializeApp } from "firebase/app";
+import {
+  AgentPlatformBackend,
+  GoogleAIBackend,
+  InferenceMode,
+  getAI,
+  getGenerativeModel,
+} from "firebase/ai";
+import {
+  ReCaptchaEnterpriseProvider,
+  initializeAppCheck,
+} from "firebase/app-check";
+
+export const DEFAULT_CLOUD_MODEL = "gemini-2.5-flash";
+
+export const ROUTE_MODES = {
+  prefer_on_device: InferenceMode.PREFER_ON_DEVICE,
+  only_on_device: InferenceMode.ONLY_ON_DEVICE,
+  prefer_in_cloud: InferenceMode.PREFER_IN_CLOUD,
+  only_in_cloud: InferenceMode.ONLY_IN_CLOUD,
+};
+
+/**
+ * Initialize Firebase App, optional App Check, and Firebase AI Logic model handle.
+ */
+export function createAristoteleHybridModel({
+  firebaseConfig,
+  backend = "google_ai",
+  mode = "prefer_on_device",
+  cloudModel = DEFAULT_CLOUD_MODEL,
+  systemInstruction = "",
+  appCheckSiteKey = "",
+  appCheckDebug = false,
+}) {
+  const app = initializeApp(firebaseConfig);
+
+  if (appCheckSiteKey) {
+    if (appCheckDebug && typeof globalThis !== "undefined") {
+      globalThis.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+    }
+    initializeAppCheck(app, {
+      provider: new ReCaptchaEnterpriseProvider(appCheckSiteKey),
+      isTokenAutoRefreshEnabled: true,
+    });
+  }
+
+  const aiBackend =
+    backend === "vertex_ai"
+      ? new AgentPlatformBackend()
+      : new GoogleAIBackend();
+
+  const ai = getAI(app, { backend: aiBackend });
+  const inferenceMode =
+    ROUTE_MODES[mode] ?? InferenceMode.PREFER_ON_DEVICE;
+
+  return getGenerativeModel(ai, {
+    mode: inferenceMode,
+    inCloudParams: {
+      model: cloudModel || DEFAULT_CLOUD_MODEL,
+      ...(systemInstruction ? { systemInstruction } : {}),
+    },
+    onDeviceParams: {
+      createOptions: {
+        ...(systemInstruction ? { systemPrompt: systemInstruction } : {}),
+        expectedInputs: [{ type: "text" }, { type: "image" }],
+        expectedOutputs: [{ type: "text" }],
+      },
+    },
+  });
+}
+
+/**
+ * Build multimodal Firebase AI request parts from prompt text and optional base64 images.
+ */
+export function buildHybridParts(prompt, images = []) {
+  const parts = [];
+  if (prompt) {
+    parts.push(prompt);
+  }
+  for (const img of images) {
+    if (img && img.data && img.mimeType) {
+      parts.push({
+        inlineData: {
+          data: img.data,
+          mimeType: img.mimeType,
+        },
+      });
+    }
+  }
+  return parts;
+}
+
+/**
+ * Execute a streaming or single-shot hybrid generation call and surface `inferenceSource`.
+ */
+export async function runHybridTurn({
+  model,
+  prompt,
+  images = [],
+  onChunk = null,
+}) {
+  const parts = buildHybridParts(prompt, images);
+  const t0 = performance.now();
+
+  if (typeof model.generateContentStream === "function") {
+    const streamResult = await model.generateContentStream(parts);
+    let text = "";
+    for await (const chunk of streamResult.stream) {
+      const delta = chunk.text();
+      if (delta) {
+        text += delta;
+        if (onChunk) onChunk(delta, text);
+      }
+    }
+    const finalResponse = await streamResult.response;
+    const finalText = text || finalResponse.text();
+    return {
+      text: finalText,
+      inferenceSource: finalResponse.inferenceSource || "UNKNOWN",
+      latencyMs: Math.round(performance.now() - t0),
+    };
+  }
+
+  const result = await model.generateContent(parts);
+  const response = await result.response;
+  return {
+    text: response.text(),
+    inferenceSource: response.inferenceSource || "UNKNOWN",
+    latencyMs: Math.round(performance.now() - t0),
+  };
+}

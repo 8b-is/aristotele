@@ -2,6 +2,24 @@
 
 All notable changes to **Aristotele** are documented in this file.
 
+## [0.6.0] - 2026-11-28 — #BuildHybridAI 2026 Edition
+
+### Added
+- **Official Firebase AI Logic Hybrid Inference (`firebase@13.4.0`):**
+  - Wired `GoogleAIBackend` and `AgentPlatformBackend` with `InferenceMode` (`PREFER_ON_DEVICE`, `ONLY_ON_DEVICE`, `PREFER_IN_CLOUD`, `ONLY_IN_CLOUD`), `inCloudParams` (`gemini-2.5-flash`, `gemini-2.5-pro`), streaming `generateContentStream`, `response.inferenceSource` badges (`On-Device Gemini Nano` vs. `Cloud Gemini`), multimodal `inlineData` image attachments, and optional Firebase App Check (`ReCaptchaEnterpriseProvider` + localhost debug toggle).
+  - Added persisted `FirebaseHybridConfig` (`memory.rs`), live `HybridTelemetry` (`on_device_turns`, `cloud_turns`, `engram_turns`, `local_turns`, `privacy_pct`), and HTTP endpoints `GET/POST /v1/firebase`, `POST /v1/sessions/record`, and `POST /v1/memory/context` (`runtime.rs`, `server.rs`).
+- **Live Hosted Studio & Standalone Fallback (`docs/studio.html`):**
+  - Identical Studio WebApp published directly to GitHub Pages with browser `localStorage` fallback for Chat sessions, Honcho profile, MemPalace drawers, and Firebase hybrid config when opened without a local daemon.
+- **Instant Answers Unpin (`aristotele-beehive` & `server.rs`):**
+  - Added `EngramTable::remove_slot`, `EngramStore::remove`, `POST /v1/engram/delete`, and a 1-click **Unpin** action in the Studio Instant Answers view.
+- **Turnkey Firebase App & Devpost Submission Kit:**
+  - Added [`firebase-app/`](firebase-app/) (`package.json`, `firebase.json`, `src/hybrid-router.js`, `public/index.html`) for instant Firebase Emulator / Hosting deployment and [`docs/DEVPOST_SUBMISSION.md`](docs/DEVPOST_SUBMISSION.md) for `#BuildHybridAI` 2026.
+
+### Changed
+- **WebApp UI/UX Polish (`crates/aristotele-ayefire/src/webapp.rs`):**
+  - Replaced emoji icons with crisp inline SVGs, added a top-bar **Hybrid Mode Segmented Bar**, **Live Hybrid Privacy Pill**, multimodal image picker & preview chips, and Firebase AI Logic paste-JSON + **Test Hybrid Route** card.
+- Updated `docs/index.html` and `README.md` with Live Studio links (`studio.html`), `v0.6.0` installer metadata, and `#BuildHybridAI` 2026 documentation.
+
 ## [0.5.0] - 2026-11-28
 
 ### Fixed

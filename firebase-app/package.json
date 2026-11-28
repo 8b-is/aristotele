@@ -1,0 +1,15 @@
+{
+  "name": "aristotele-firebase-hybrid",
+  "version": "0.6.0",
+  "private": true,
+  "type": "module",
+  "description": "Aristotele x Firebase AI Logic Hybrid Inference Studio (#BuildHybridAI 2026)",
+  "scripts": {
+    "check": "node --check src/hybrid-router.js",
+    "serve": "npx firebase emulators:start --only hosting",
+    "deploy": "npx firebase deploy --only hosting"
+  },
+  "dependencies": {
+    "firebase": "^13.4.0"
+  }
+}

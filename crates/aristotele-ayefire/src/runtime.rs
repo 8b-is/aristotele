@@ -2,7 +2,9 @@
 
 use crate::json::JsonValue;
 use crate::mcp::McpStdioClient;
-use crate::memory::{ConnectorConfig, MemoryStore, PolicyConfig, default_connectors};
+use crate::memory::{
+    ConnectorConfig, FirebaseHybridConfig, MemoryStore, PolicyConfig, default_connectors,
+};
 use crate::palace::{HonchoStore, MemPalace, build_unified_memory_context};
 use crate::providers::{
     ProviderDialect, ProviderSpec, auto_detect_best_provider, detect_available_providers_with_keys,
@@ -167,6 +169,31 @@ pub struct SessionChatResult {
     pub turn: ChatTurnResult,
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct HybridTelemetry {
+    pub on_device_turns: u64,
+    pub cloud_turns: u64,
+    pub engram_turns: u64,
+    pub local_turns: u64,
+}
+
+impl HybridTelemetry {
+    pub fn to_json(&self) -> JsonValue {
+        let privacy_pct = {
+            let total = self.on_device_turns + self.cloud_turns + self.engram_turns + self.local_turns;
+            let sovereign = (self.on_device_turns + self.engram_turns + self.local_turns) * 100;
+            sovereign.checked_div(total).unwrap_or(100) as i64
+        };
+        JsonValue::obj(vec![
+            ("on_device_turns", JsonValue::Int(self.on_device_turns as i64)),
+            ("cloud_turns", JsonValue::Int(self.cloud_turns as i64)),
+            ("engram_turns", JsonValue::Int(self.engram_turns as i64)),
+            ("local_turns", JsonValue::Int(self.local_turns as i64)),
+            ("privacy_pct", JsonValue::Int(privacy_pct)),
+        ])
+    }
+}
+
 struct RuntimeState {
     secret_key: [u8; 32],
     session_token: CapabilityToken,
@@ -180,6 +207,8 @@ struct RuntimeState {
     palace: MemPalace,
     honcho: HonchoStore,
     sessions: SessionStore,
+    firebase: FirebaseHybridConfig,
+    hybrid_stats: HybridTelemetry,
     theme: String,
     developer_mode: bool,
     episode_seq: u64,
@@ -336,6 +365,10 @@ impl AristoteleRuntime {
             .as_ref()
             .map(|m| m.connectors.clone())
             .unwrap_or_else(default_connectors);
+        let firebase = memory
+            .as_ref()
+            .map(|m| m.config.firebase.clone())
+            .unwrap_or_default();
 
         let tools = ToolRuntime {
             workspace_root: cfg.workspace_root,
@@ -360,6 +393,8 @@ impl AristoteleRuntime {
                 palace,
                 honcho,
                 sessions,
+                firebase,
+                hybrid_stats: HybridTelemetry::default(),
                 theme,
                 developer_mode,
                 episode_seq: 0,
@@ -447,6 +482,166 @@ impl AristoteleRuntime {
 
     pub fn engram_count(&self) -> usize {
         self.state.lock().unwrap().engrams.len()
+    }
+
+    pub fn delete_engram(&self, slot: usize) -> Result<bool, String> {
+        let mut guard = self.state.lock().unwrap();
+        let removed = guard.engrams.remove(slot);
+        if removed && let Some(ref ep) = guard.engram_path {
+            guard
+                .engrams
+                .save_tsv(ep)
+                .map_err(|e| format!("failed saving Engram TSV: {e}"))?;
+        }
+        Ok(removed)
+    }
+
+    pub fn firebase_config_json(&self) -> JsonValue {
+        let guard = self.state.lock().unwrap();
+        guard.firebase.to_json()
+    }
+
+    pub fn update_firebase_config(&self, fb: FirebaseHybridConfig) -> Result<JsonValue, String> {
+        let mut guard = self.state.lock().unwrap();
+        guard.firebase = fb.clone();
+        if let Some(ref mut mem) = guard.tools.memory {
+            mem.config.firebase = fb;
+            mem.save_config()?;
+        }
+        Ok(guard.firebase.to_json())
+    }
+
+    /// Build browser hybrid execution context (O(1) Engram probe + Honcho + MemPalace + history + Firebase config).
+    pub fn hybrid_context_json(&self, session_id: Option<&str>, query: &str) -> JsonValue {
+        let mut guard = self.state.lock().unwrap();
+        let engram_hit = guard.engrams.lookup(query).map(|r| {
+            JsonValue::obj(vec![
+                ("slot", JsonValue::Int(r.slot as i64)),
+                ("skill", JsonValue::Str(r.skill_name)),
+                ("response", JsonValue::Str(r.response)),
+            ])
+        });
+        let system_prompt = build_unified_memory_context(
+            &guard.honcho,
+            &guard.palace,
+            guard.tools.memory.as_ref(),
+            query,
+            2400,
+        );
+        let history = session_id
+            .map(|sid| guard.sessions.recent_history(sid, 12))
+            .unwrap_or_default();
+        let history_json = history
+            .into_iter()
+            .map(|(role, content)| {
+                JsonValue::obj(vec![
+                    ("role", JsonValue::Str(role)),
+                    ("content", JsonValue::Str(content)),
+                ])
+            })
+            .collect();
+        JsonValue::obj(vec![
+            ("engram_hit", engram_hit.unwrap_or(JsonValue::Null)),
+            ("system_prompt", JsonValue::Str(system_prompt)),
+            ("history", JsonValue::Arr(history_json)),
+            ("firebase", guard.firebase.to_json()),
+            ("hybrid_stats", guard.hybrid_stats.to_json()),
+        ])
+    }
+
+    /// Record a completed browser hybrid turn (`firebase:on_device`, `firebase:in_cloud`, `chrome:gemini-nano`)
+    /// into Honcho + MemPalace auto-learning, SessionStore, HybridTelemetry, and SPHIST/1 WAL.
+    pub fn record_hybrid_turn(
+        &self,
+        session_id_opt: Option<&str>,
+        prompt: &str,
+        reply: &str,
+        inference_source: &str,
+        model: &str,
+        latency_us: u64,
+    ) -> Result<SessionChatResult, String> {
+        let mut guard = self.state.lock().unwrap();
+        let sess = guard.sessions.get_or_create(session_id_opt)?;
+        let sid = sess.id.clone();
+
+        let memory_saved = {
+            let RuntimeState { honcho, palace, .. } = &mut *guard;
+            honcho.auto_learn_from_message(prompt, &sid, palace)
+        };
+
+        let is_cloud = inference_source.eq_ignore_ascii_case("in_cloud")
+            || inference_source.contains("cloud");
+        let is_engram = inference_source.contains("engram");
+        let required_rung = if is_cloud {
+            CapabilityRung::Rung3ExternalNet
+        } else {
+            CapabilityRung::Rung0ReadOnly
+        };
+        let key = guard.secret_key;
+        let tok = guard.session_token;
+        let outcome = guard.coordinator.deliberate(
+            &key,
+            &DeliberationRequest {
+                prompt,
+                required_rung,
+                scope: b"hybrid_chat",
+                token: &tok,
+                now_epoch_s: epoch_secs(),
+                timestamp_ms: epoch_ms(),
+                has_coop_llm: is_cloud,
+                external_engram_hit: is_engram,
+            },
+        );
+        persist_emitted(&mut guard, &outcome, prompt.as_bytes(), b"hybrid_chat")?;
+
+        if is_engram {
+            guard.hybrid_stats.engram_turns += 1;
+        } else if is_cloud {
+            guard.hybrid_stats.cloud_turns += 1;
+        } else {
+            guard.hybrid_stats.on_device_turns += 1;
+        }
+
+        let now = epoch_secs();
+        let prov_label = if is_engram {
+            "engram-o1".to_string()
+        } else if is_cloud {
+            "firebase:in_cloud".to_string()
+        } else if inference_source.starts_with("chrome") {
+            "chrome:gemini-nano".to_string()
+        } else {
+            "firebase:on_device".to_string()
+        };
+        let reply_msg = ChatMessage {
+            id: format!("a-{now}-{}", guard.episode_seq + 1),
+            role: "assistant".to_string(),
+            content: reply.to_string(),
+            created_at: now,
+            provider: prov_label.clone(),
+            model: model.to_string(),
+            engram_hit: is_engram,
+            latency_us,
+            band: band_name(outcome.winning_band).to_string(),
+            witness_hex: hex_encode(&outcome.final_frame.witness_seal),
+            memory_saved,
+        };
+        guard.episode_seq += 1;
+        let updated = guard.sessions.append_turn(&sid, prompt, reply_msg.clone())?;
+        Ok(SessionChatResult {
+            session: updated,
+            reply_message: reply_msg,
+            turn: ChatTurnResult {
+                reply: reply.to_string(),
+                provider_used: prov_label,
+                engram_hit: is_engram,
+                worker_mask: outcome.worker_mask,
+                winning_band: band_name(outcome.winning_band),
+                frame: outcome.final_frame,
+                audit_head: outcome.audit_head,
+                world_state_hash: outcome.world_state_hash,
+                latency_us,
+            },
+        })
     }
 
     pub fn list_engrams_json(&self) -> JsonValue {
@@ -1474,6 +1669,7 @@ fn run_chat_core(
         }
         DeliberationStatus::Collapsed => {
             if let Some(rec) = engram_hit_entry {
+                guard.hybrid_stats.engram_turns += 1;
                 (rec.response, "engram-o1".to_string())
             } else if has_coop && tok.max_rung >= CapabilityRung::Rung3ExternalNet {
                 let mut chain = Vec::new();
@@ -1517,22 +1713,29 @@ fn run_chat_core(
                     2400,
                 );
                 match query_with_fallback_history(&chain, &unified_ctx, history, prompt) {
-                    Ok((pid, txt)) => (txt, pid),
-                    Err(err) => (
-                        synthesize_conversational_reply(
-                            prompt,
-                            &guard.honcho,
-                            &guard.palace,
-                            guard.tools.memory.as_ref(),
-                            &guard.tools.workspace_root,
-                            tok.max_rung,
-                            Some(&err),
-                            memory_saved.as_deref(),
-                        ),
-                        "kolibry-local-fallback".to_string(),
-                    ),
+                    Ok((pid, txt)) => {
+                        guard.hybrid_stats.cloud_turns += 1;
+                        (txt, pid)
+                    }
+                    Err(err) => {
+                        guard.hybrid_stats.local_turns += 1;
+                        (
+                            synthesize_conversational_reply(
+                                prompt,
+                                &guard.honcho,
+                                &guard.palace,
+                                guard.tools.memory.as_ref(),
+                                &guard.tools.workspace_root,
+                                tok.max_rung,
+                                Some(&err),
+                                memory_saved.as_deref(),
+                            ),
+                            "kolibry-local-fallback".to_string(),
+                        )
+                    }
                 }
             } else if has_coop {
+                guard.hybrid_stats.local_turns += 1;
                 let msg = "External AI is selected, but permissions are set below **Full Access**. Go to **Settings -> Safety** and choose **Full Access** (or switch provider once) to enable network models.";
                 (
                     synthesize_conversational_reply(
@@ -1548,6 +1751,7 @@ fn run_chat_core(
                     "kolibry-local".to_string(),
                 )
             } else {
+                guard.hybrid_stats.local_turns += 1;
                 (
                     synthesize_conversational_reply(
                         prompt,
@@ -1848,6 +2052,8 @@ fn build_settings_json(guard: &RuntimeState) -> JsonValue {
         ("saved_key_providers", JsonValue::Arr(saved_key_providers)),
         ("honcho_user_name", JsonValue::Str(guard.honcho.user_name.clone())),
         ("palace_stats", guard.palace.stats_json()),
+        ("firebase", guard.firebase.to_json()),
+        ("hybrid_stats", guard.hybrid_stats.to_json()),
         (
             "fallback_providers",
             JsonValue::Arr(
