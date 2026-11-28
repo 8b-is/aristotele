@@ -10,6 +10,8 @@
     "dev:emulators": "npx -y firebase-tools@latest emulators:start --only auth,firestore,hosting --project dev",
     "deploy:auth": "npx -y firebase-tools@latest deploy --only auth --project prod",
     "deploy:rules": "npx -y firebase-tools@latest deploy --only firestore:rules,firestore:indexes --project prod",
+    "deploy:rc": "npx -y firebase-tools@latest deploy --only remoteconfig --project prod",
+    "deploy:storage": "npx -y firebase-tools@latest deploy --only storage --project prod",
     "deploy:dev": "npx -y firebase-tools@latest deploy --only hosting,firestore:rules,firestore:indexes --project dev",
     "deploy:prod": "npx -y firebase-tools@latest deploy --only hosting,auth,firestore:rules,firestore:indexes --project prod",
     "deploy": "npx -y firebase-tools@latest deploy --only hosting --project prod",

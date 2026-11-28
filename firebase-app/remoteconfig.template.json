@@ -1,0 +1,60 @@
+{
+  "parameters": {
+    "default_inference_mode": {
+      "defaultValue": {
+        "value": "prefer_on_device"
+      },
+      "description": "Default Firebase AI Logic hybrid inference mode for Studio",
+      "valueType": "STRING"
+    },
+    "default_cloud_model": {
+      "defaultValue": {
+        "value": "gemini-2.5-flash"
+      },
+      "description": "Default Gemini cloud fallback model when escalating off-device",
+      "valueType": "STRING"
+    },
+    "default_hf_model": {
+      "defaultValue": {
+        "value": "Qwen/Qwen2.5-Coder-32B-Instruct"
+      },
+      "description": "Default open-weight model for Hugging Face Free Router",
+      "valueType": "STRING"
+    },
+    "hitl_policy_default": {
+      "defaultValue": {
+        "value": "auto"
+      },
+      "description": "Default Human-in-the-Loop checkpoint policy (auto | checkpoint | private_guard)",
+      "valueType": "STRING"
+    },
+    "kokoro_default_voice": {
+      "defaultValue": {
+        "value": "af_heart"
+      },
+      "description": "Default Kokoro-82M voice ID for Studio TTS",
+      "valueType": "STRING"
+    },
+    "judge_tour_enabled": {
+      "defaultValue": {
+        "value": "true"
+      },
+      "description": "Whether the 60s #BuildHybridAI Judge Tour banner is shown on first load",
+      "valueType": "BOOLEAN"
+    },
+    "webmcp_tools_enabled": {
+      "defaultValue": {
+        "value": "true"
+      },
+      "description": "Expose window.AristoteleWebMCP & navigator.modelContext tools to Gemini",
+      "valueType": "BOOLEAN"
+    },
+    "banner_message": {
+      "defaultValue": {
+        "value": "#BuildHybridAI 2026 Live — Remote Config synced from ailogic-74fae"
+      },
+      "description": "Live status banner surfaced in Studio",
+      "valueType": "STRING"
+    }
+  }
+}

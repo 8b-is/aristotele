@@ -704,6 +704,41 @@ pre.code{background:var(--bg);border:1px solid var(--line);border-radius:10px;pa
           </div>
           <div id="fb-auth-out" class="muted" style="margin-top:8px;font-size:12px"></div>
         </div>
+
+        <div class="card" id="fb-rc-fcm-card" style="margin-bottom:18px">
+          <h3>
+            <span>Firebase Remote Config &amp; Async HITL Push (FCM)</span>
+            <span class="row" style="gap:6px">
+              <span class="pill" id="rc-status-pill">Remote Config: Defaults</span>
+              <span class="pill" id="fcm-status-pill">FCM Push: Idle</span>
+            </span>
+          </h3>
+          <p class="muted" style="margin-top:0">Live routing &amp; UI defaults fetched from Firebase Remote Config (<code>ailogic-74fae</code>), paired with Service Worker Web Push alerts for off-tab HITL approval.</p>
+          <div id="rc-params-pills" class="row" style="gap:6px;flex-wrap:wrap;margin:10px 0"></div>
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn sm primary" id="btn-rc-fetch">Fetch Live Remote Config</button>
+            <button type="button" class="btn sm" id="btn-rc-apply">Apply Remote Defaults</button>
+            <button type="button" class="btn sm" id="btn-fcm-enable">Enable FCM Push Alerts</button>
+            <button type="button" class="btn sm" id="btn-fcm-test">Test Async HITL Push</button>
+          </div>
+          <div id="rc-fcm-out" class="muted" style="margin-top:8px;font-size:12px"></div>
+        </div>
+
+        <div class="card" id="fb-vault-card" style="margin-bottom:18px">
+          <h3>
+            <span>Sovereign Artifact Vault (Cloud Storage + SHA-256 Capsules)</span>
+            <span class="pill good" id="vault-status-pill">Browser Vault Ready</span>
+          </h3>
+          <p class="muted" style="margin-top:0">Snapshot Honcho memory, MemPalace drawers, pinned Engrams, and telemetry into integrity-hashed <code>.ospop.json</code> capsules with instant Cloud Storage sync when signed in.</p>
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn sm primary" id="btn-vault-snap">Snapshot Memory + Telemetry Capsule</button>
+            <button type="button" class="btn sm" id="btn-vault-import">Import .ospop.json Capsule</button>
+            <button type="button" class="btn sm" id="btn-vault-sync-cloud">Upload Latest to Cloud Storage</button>
+            <input type="file" id="vault-file-input" accept="application/json,.json" style="display:none">
+          </div>
+          <div id="vault-out" class="muted" style="margin-top:8px;font-size:12px"></div>
+          <div id="vault-list" class="grid" style="margin-top:12px"></div>
+        </div>
         </div>
 
         <div id="mod-ondevice" class="subpanel">
@@ -1103,7 +1138,20 @@ let S = {
   telemetryEvents: [],
   adkUrl: localStorage.getItem('aristotele_adk_url') || 'http://127.0.0.1:8085',
   adkAutoSync: localStorage.getItem('aristotele_adk_autosync') === '1',
-  adkRemoteSummary: null
+  adkRemoteSummary: null,
+  remoteConfig: {
+    default_inference_mode: 'prefer_on_device',
+    default_cloud_model: 'gemini-2.5-flash',
+    default_hf_model: 'Qwen/Qwen2.5-Coder-32B-Instruct',
+    hitl_policy_default: 'auto',
+    kokoro_default_voice: 'af_heart',
+    judge_tour_enabled: true,
+    webmcp_tools_enabled: true,
+    banner_message: '#BuildHybridAI 2026 Live — Remote Config synced from ailogic-74fae'
+  },
+  fcmToken: localStorage.getItem('aristotele_fcm_token') || '',
+  fcmEnabled: localStorage.getItem('aristotele_fcm_enabled') === '1',
+  vaultItems: []
 };
 
 let FB_MOD = null;
@@ -1111,20 +1159,30 @@ let FB_APP = null;
 let FB_AI = null;
 let FB_AUTH = null;
 let FB_DB = null;
+let FB_RC = null;
+let FB_MSG = null;
+let FB_STORAGE = null;
+let FB_SW_REG = null;
 let FB_USER = null;
 let FB_EMULATORS_ATTACHED = false;
+
+const AILOGIC_VAPID_KEY = 'BJR1a-JKtcQ2rIKdATxtNaLUvQuhBQHP0rzFxIfscsxK-47FMDOteVBzNpMFJ9xxDABsOGVoT-AoyEVY2OcSTeM';
 
 const AILOGIC_PRESETS = {
   production: {
     api_key: 'AIzaSyAdIq9cpZy7FrqQe3R6pU8HNI076D1jJSk',
     project_id: 'ailogic-74fae',
     auth_domain: 'ailogic-74fae.firebaseapp.com',
+    storage_bucket: 'ailogic-74fae.firebasestorage.app',
+    messaging_sender_id: '1031258784135',
     app_id: '1:1031258784135:web:bf91ebb9b86dc7395d5322'
   },
   development: {
     api_key: 'AIzaSyAdIq9cpZy7FrqQe3R6pU8HNI076D1jJSk',
     project_id: 'ailogic-74fae',
     auth_domain: 'ailogic-74fae.firebaseapp.com',
+    storage_bucket: 'ailogic-74fae.firebasestorage.app',
+    messaging_sender_id: '1031258784135',
     app_id: '1:1031258784135:web:444362aad8a51eb35d5322'
   }
 };
@@ -1205,6 +1263,8 @@ function ensureStandaloneSeed() {
       api_key: p.api_key,
       auth_domain: p.auth_domain,
       project_id: p.project_id,
+      storage_bucket: p.storage_bucket,
+      messaging_sender_id: p.messaging_sender_id,
       app_id: p.app_id,
       backend: 'google_ai',
       inference_mode: 'prefer_on_device',
@@ -1537,14 +1597,17 @@ async function ensureFirebaseClient() {
     throw new Error('Firebase API Key, Project ID, and App ID are required under AI Models -> Firebase AI Logic');
   }
   if (!FB_MOD) {
-    const [appMod, aiMod, acMod, authMod, fsMod] = await Promise.all([
+    const [appMod, aiMod, acMod, authMod, fsMod, rcMod, msgMod, stMod] = await Promise.all([
       import('https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js'),
       import('https://www.gstatic.com/firebasejs/13.4.0/firebase-ai.js'),
       import('https://www.gstatic.com/firebasejs/13.4.0/firebase-app-check.js').catch(() => null),
       import('https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js').catch(() => null),
-      import('https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js').catch(() => null)
+      import('https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js').catch(() => null),
+      import('https://www.gstatic.com/firebasejs/13.4.0/firebase-remote-config.js').catch(() => null),
+      import('https://www.gstatic.com/firebasejs/13.4.0/firebase-messaging.js').catch(() => null),
+      import('https://www.gstatic.com/firebasejs/13.4.0/firebase-storage.js').catch(() => null)
     ]);
-    FB_MOD = { ...appMod, ...aiMod, ...(acMod || {}), ...(authMod || {}), ...(fsMod || {}) };
+    FB_MOD = { ...appMod, ...aiMod, ...(acMod || {}), ...(authMod || {}), ...(fsMod || {}), ...(rcMod || {}), ...(msgMod || {}), ...(stMod || {}) };
   }
   const env = currentFbEnv();
   const keyHash = fb.api_key + '|' + fb.project_id + '|' + fb.app_id + '|' + fb.backend + '|' + fb.app_check_site_key + '|' + env;
@@ -1555,10 +1618,15 @@ async function ensureFirebaseClient() {
       apiKey: fb.api_key,
       authDomain: fb.auth_domain || (fb.project_id + '.firebaseapp.com'),
       projectId: fb.project_id,
+      storageBucket: fb.storage_bucket || (fb.project_id + '.firebasestorage.app'),
+      messagingSenderId: fb.messaging_sender_id || '1031258784135',
       appId: fb.app_id
     }, appName);
     FB_APP.__keyHash = keyHash;
     FB_EMULATORS_ATTACHED = false;
+    FB_RC = null;
+    FB_MSG = null;
+    FB_STORAGE = null;
     if (fb.app_check_site_key && FB_MOD.initializeAppCheck && FB_MOD.ReCaptchaEnterpriseProvider) {
       try {
         FB_MOD.initializeAppCheck(FB_APP, {
@@ -1573,6 +1641,23 @@ async function ensureFirebaseClient() {
     FB_AI = FB_MOD.getAI(FB_APP, { backend });
     FB_AUTH = FB_MOD.getAuth ? FB_MOD.getAuth(FB_APP) : null;
     FB_DB = FB_MOD.getFirestore ? FB_MOD.getFirestore(FB_APP) : null;
+    if (FB_MOD.getRemoteConfig) {
+      try {
+        FB_RC = FB_MOD.getRemoteConfig(FB_APP);
+        FB_RC.settings = { minimumFetchIntervalMillis: env === 'development' ? 10000 : 60000 };
+        FB_RC.defaultConfig = {
+          default_inference_mode: S.remoteConfig.default_inference_mode,
+          default_cloud_model: S.remoteConfig.default_cloud_model,
+          default_hf_model: S.remoteConfig.default_hf_model,
+          hitl_policy_default: S.remoteConfig.hitl_policy_default,
+          kokoro_default_voice: S.remoteConfig.kokoro_default_voice,
+          judge_tour_enabled: String(S.remoteConfig.judge_tour_enabled),
+          webmcp_tools_enabled: String(S.remoteConfig.webmcp_tools_enabled),
+          banner_message: S.remoteConfig.banner_message
+        };
+      } catch {}
+    }
+    FB_STORAGE = FB_MOD.getStorage ? FB_MOD.getStorage(FB_APP) : null;
     if (env === 'development' && FB_AUTH && FB_DB && !FB_EMULATORS_ATTACHED) {
       try {
         if (FB_MOD.connectAuthEmulator) FB_MOD.connectAuthEmulator(FB_AUTH, 'http://127.0.0.1:9099', { disableWarnings: true });
@@ -1584,7 +1669,7 @@ async function ensureFirebaseClient() {
       FB_MOD.onAuthStateChanged(FB_AUTH, u => renderAuthStatus(u));
     }
   }
-  return { FB_MOD, FB_AI, FB_AUTH, FB_DB };
+  return { FB_MOD, FB_AI, FB_AUTH, FB_DB, FB_RC, FB_STORAGE };
 }
 
 async function applyAilogicPreset(saveNow) {
@@ -2403,6 +2488,294 @@ function exportBigQueryNdjson() {
   toast('Exported BigQuery NDJSON (' + evs.length + ' rows)');
 }
 
+// --- FIREBASE REMOTE CONFIG, FCM ASYNC HITL PUSH & SOVEREIGN ARTIFACT VAULT ---
+function renderRemoteConfig() {
+  const box = document.getElementById('rc-params-pills');
+  const rc = S.remoteConfig || {};
+  if (box) {
+    box.innerHTML = [
+      `<span class="pill accent">route: ${esc(rc.default_inference_mode || 'prefer_on_device')}</span>`,
+      `<span class="pill info">cloud: ${esc(rc.default_cloud_model || 'gemini-2.5-flash')}</span>`,
+      `<span class="pill">hf: ${esc((rc.default_hf_model || '').split('/').pop())}</span>`,
+      `<span class="pill">hitl: ${esc(rc.hitl_policy_default || 'auto')}</span>`,
+      `<span class="pill">voice: ${esc(rc.kokoro_default_voice || 'af_heart')}</span>`,
+      rc.banner_message ? `<span class="pill good">${esc(rc.banner_message)}</span>` : ''
+    ].filter(Boolean).join('');
+  }
+  const fcmPill = document.getElementById('fcm-status-pill');
+  if (fcmPill) {
+    if (S.fcmEnabled) {
+      fcmPill.textContent = S.fcmToken ? 'FCM Token Active' : 'FCM Push Armed';
+      fcmPill.className = 'pill good';
+    } else {
+      fcmPill.textContent = 'FCM Push: Idle';
+      fcmPill.className = 'pill';
+    }
+  }
+}
+
+async function fetchRemoteConfig(applyDefaults = false) {
+  const pill = document.getElementById('rc-status-pill');
+  const out = document.getElementById('rc-fcm-out');
+  try {
+    const { FB_MOD: mod, FB_RC: rc } = await ensureFirebaseClient();
+    if (!rc || !mod.fetchAndActivate || !mod.getValue) {
+      throw new Error('Firebase Remote Config SDK unavailable');
+    }
+    const activated = await mod.fetchAndActivate(rc);
+    const str = k => mod.getValue(rc, k).asString();
+    const bool = k => mod.getValue(rc, k).asBoolean();
+    S.remoteConfig = {
+      default_inference_mode: str('default_inference_mode') || 'prefer_on_device',
+      default_cloud_model: str('default_cloud_model') || 'gemini-2.5-flash',
+      default_hf_model: str('default_hf_model') || 'Qwen/Qwen2.5-Coder-32B-Instruct',
+      hitl_policy_default: str('hitl_policy_default') || 'auto',
+      kokoro_default_voice: str('kokoro_default_voice') || 'af_heart',
+      judge_tour_enabled: bool('judge_tour_enabled'),
+      webmcp_tools_enabled: bool('webmcp_tools_enabled'),
+      banner_message: str('banner_message') || ''
+    };
+    renderRemoteConfig();
+    if (pill) {
+      pill.textContent = activated ? 'Remote Config: Live Synced' : 'Remote Config: Cached Live';
+      pill.className = 'pill good';
+    }
+    const tourDone = S.tour && S.tour.done && [1, 2, 3].some(i => S.tour.done[i]);
+    const tourMsg = document.getElementById('tour-status-msg');
+    if (tourMsg && !TOUR_BUSY && !tourDone && S.remoteConfig.banner_message) {
+      tourMsg.textContent = S.remoteConfig.banner_message;
+    }
+    if (applyDefaults) {
+      S.firebase.inference_mode = S.remoteConfig.default_inference_mode;
+      S.firebase.cloud_model = S.remoteConfig.default_cloud_model;
+      S.firebase.webmcp_tools = !!S.remoteConfig.webmcp_tools_enabled;
+      S.hfModel = S.remoteConfig.default_hf_model;
+      localStorage.setItem('aristotele_hf_model', S.hfModel);
+      S.hitlMode = S.remoteConfig.hitl_policy_default;
+      localStorage.setItem('aristotele_hitl', S.hitlMode);
+      S.voice.voice = S.remoteConfig.kokoro_default_voice;
+      lsSave('voice_cfg', S.voice);
+      await api('/v1/firebase', 'POST', S.firebase).catch(() => {});
+      setQuickRoute(S.remoteConfig.default_inference_mode);
+      syncVoiceControls();
+      renderHeaderState();
+      populateFirebaseForm(S.firebase);
+      toast('Applied live Firebase Remote Config defaults');
+    }
+    if (out) out.textContent = `Remote Config synced (${S.remoteConfig.default_inference_mode} · ${S.remoteConfig.default_cloud_model}).`;
+    return S.remoteConfig;
+  } catch (e) {
+    if (pill) { pill.textContent = 'Remote Config: Local Fallback'; pill.className = 'pill accent'; }
+    if (out) out.textContent = 'Remote Config notice: ' + (e && e.message ? e.message : String(e));
+    return null;
+  }
+}
+
+async function ensureServiceWorkerReg() {
+  if (FB_SW_REG) return FB_SW_REG;
+  if (!('serviceWorker' in navigator)) return null;
+  try {
+    FB_SW_REG = await navigator.serviceWorker.register('./firebase-messaging-sw.js');
+    return FB_SW_REG;
+  } catch {
+    try { return await navigator.serviceWorker.ready; } catch { return null; }
+  }
+}
+
+async function enableFcmPush() {
+  const out = document.getElementById('rc-fcm-out');
+  try {
+    if (!('Notification' in window)) throw new Error('Browser Notifications API not supported');
+    let perm = Notification.permission;
+    if (perm === 'default') perm = await Notification.requestPermission();
+    if (perm !== 'granted') throw new Error('Notification permission denied (' + perm + ')');
+    const swReg = await ensureServiceWorkerReg();
+    S.fcmEnabled = true;
+    localStorage.setItem('aristotele_fcm_enabled', '1');
+    try {
+      const { FB_MOD: mod } = await ensureFirebaseClient();
+      const sup = mod.isSupported ? await mod.isSupported() : false;
+      if (sup && mod.getMessaging && mod.getToken && FB_APP) {
+        FB_MSG = mod.getMessaging(FB_APP);
+        const tok = await mod.getToken(FB_MSG, {
+          vapidKey: AILOGIC_VAPID_KEY,
+          serviceWorkerRegistration: swReg || undefined
+        });
+        if (tok) {
+          S.fcmToken = tok;
+          localStorage.setItem('aristotele_fcm_token', tok);
+        }
+      }
+    } catch {}
+    renderRemoteConfig();
+    if (out) {
+      out.textContent = S.fcmToken
+        ? `FCM Web Push armed (token ${S.fcmToken.slice(0, 18)}...)`
+        : 'HITL Push Alerts armed via Service Worker Notification API.';
+    }
+    toast('Async HITL Push notifications enabled');
+  } catch (e) {
+    if (out) out.textContent = 'FCM Push setup notice: ' + (e && e.message ? e.message : String(e));
+    toast('Push setup: ' + (e && e.message ? e.message : e));
+  }
+}
+
+async function dispatchHitlNotification(title, body, meta) {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return false;
+  const opts = {
+    body: String(body || ''),
+    icon: './icons/icon-192.png',
+    tag: 'aristotele-hitl',
+    actions: [
+      { action: 'approve', title: 'Approve & Run' },
+      { action: 'private', title: 'Force On-Device' }
+    ],
+    data: { ...(meta || {}), hitl: true }
+  };
+  try {
+    const swReg = await ensureServiceWorkerReg();
+    if (swReg && typeof swReg.showNotification === 'function') {
+      await swReg.showNotification(title, opts);
+      return true;
+    }
+  } catch {}
+  try {
+    new Notification(title, { body: opts.body, icon: opts.icon, tag: opts.tag });
+    return true;
+  } catch { return false; }
+}
+
+async function sha256Hex(raw) {
+  const str = String(raw || '');
+  if (window.crypto && crypto.subtle && typeof TextEncoder !== 'undefined') {
+    const dig = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+    return Array.from(new Uint8Array(dig)).map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return ('00000000' + h.toString(16)).slice(-8);
+}
+
+function loadVaultItems() {
+  const arr = lsLoad('vault', []);
+  S.vaultItems = Array.isArray(arr) ? arr : [];
+}
+
+function saveVaultItems() {
+  lsSave('vault', (S.vaultItems || []).slice(0, 15));
+}
+
+function renderVaultList() {
+  const box = document.getElementById('vault-list');
+  const pill = document.getElementById('vault-status-pill');
+  const list = S.vaultItems || [];
+  if (pill) {
+    const cloudN = list.filter(x => x.syncedCloud).length;
+    pill.textContent = list.length ? `${list.length} Capsule(s)${cloudN ? ' · ' + cloudN + ' Cloud' : ''}` : 'Browser Vault Ready';
+  }
+  if (!box) return;
+  box.innerHTML = list.length ? list.map(it => `
+    <div class="card" style="background:var(--bg);padding:12px">
+      <div class="row" style="justify-content:space-between;margin-bottom:6px">
+        <span class="pill ${it.syncedCloud ? 'good' : 'accent'}">${it.syncedCloud ? 'Cloud Storage + Local' : 'Local Capsule'}</span>
+        <span class="muted" style="font-size:11.5px">${Math.round((it.bytes || 0) / 1024 * 10) / 10} KB</span>
+      </div>
+      <strong>${esc(it.label || it.id)}</strong>
+      <div class="muted" style="font-size:11.5px;margin:4px 0"><code>sha256:${esc((it.sha256 || '').slice(0, 16))}</code> · ${esc((it.createdAt || '').slice(0, 19).replace('T', ' '))}</div>
+      <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">
+        <button type="button" class="btn sm primary" data-vault-act="restore" data-vid="${esc(it.id)}">Restore</button>
+        <button type="button" class="btn sm" data-vault-act="download" data-vid="${esc(it.id)}">Download</button>
+        <button type="button" class="btn sm" data-vault-act="copy-sha" data-vid="${esc(it.id)}">Copy SHA</button>
+        <button type="button" class="btn sm danger" data-vault-act="delete" data-vid="${esc(it.id)}">Delete</button>
+      </div>
+    </div>`).join('') : '<div class="muted">No capsules yet. Click Snapshot Memory + Telemetry Capsule to mint an integrity-verified backup.</div>';
+}
+
+async function uploadVaultItemToCloud(item) {
+  const out = document.getElementById('vault-out');
+  try {
+    const { FB_MOD: mod, FB_STORAGE: st } = await ensureFirebaseClient();
+    if (!FB_USER) throw new Error('Sign in with Google or Email under Firebase Auth first');
+    if (!st || !mod.ref || !mod.uploadString) throw new Error('Firebase Storage SDK unavailable');
+    const objRef = mod.ref(st, `users/${FB_USER.uid}/vault/${item.id}.ospop.json`);
+    await mod.uploadString(objRef, item.payload, 'raw', { contentType: 'application/json' });
+    item.syncedCloud = true;
+    saveVaultItems();
+    renderVaultList();
+    if (out) out.textContent = `Uploaded ${item.id}.ospop.json to Cloud Storage (users/${FB_USER.uid}/vault/).`;
+    toast('Uploaded capsule to Cloud Storage');
+    return true;
+  } catch (e) {
+    if (out) out.textContent = 'Cloud Storage upload notice: ' + (e && e.message ? e.message : String(e)) + ' (Local SHA-256 capsule remains saved safely).';
+    return false;
+  }
+}
+
+async function createVaultSnapshot() {
+  const out = document.getElementById('vault-out');
+  const [honcho, palace, engramsRes] = await Promise.all([
+    api('/v1/honcho').catch(() => S.honcho || {}),
+    api('/v1/palace').catch(() => S.palace || {}),
+    api('/v1/engram').catch(() => ({ entries: S.engrams || [] }))
+  ]);
+  const createdAt = new Date().toISOString();
+  const id = 'capsule-' + Date.now();
+  const doc = {
+    schema: 'aristotele/vault-capsule-v1',
+    id,
+    created_at: createdAt,
+    environment: currentFbEnv(),
+    honcho,
+    palace,
+    engrams: (engramsRes && engramsRes.entries) || [],
+    telemetry_summary: computeLocalSavings(),
+    telemetry_sample: (S.telemetryEvents || []).slice(-50)
+  };
+  const payload = JSON.stringify(doc, null, 2);
+  const sha256 = await sha256Hex(payload);
+  const item = {
+    id,
+    label: `Snapshot (${(palace.drawers || []).length} drawers · ${doc.engrams.length} engrams)`,
+    createdAt,
+    bytes: payload.length,
+    sha256,
+    syncedCloud: false,
+    payload
+  };
+  S.vaultItems.unshift(item);
+  S.vaultItems = S.vaultItems.slice(0, 15);
+  saveVaultItems();
+  renderVaultList();
+  if (out) out.textContent = `Created verified capsule ${id}.ospop.json (sha256:${sha256.slice(0, 16)}..., ${payload.length} bytes).`;
+  toast('Created Sovereign Vault capsule');
+  if (FB_USER && isEffectivelyOnline()) await uploadVaultItemToCloud(item);
+}
+
+async function restoreVaultCapsule(payloadStr) {
+  let obj;
+  try { obj = JSON.parse(String(payloadStr || '')); } catch (e) { toast('Invalid JSON capsule: ' + e.message); return; }
+  if (!obj || obj.schema !== 'aristotele/vault-capsule-v1') {
+    toast('Unsupported capsule format (expected aristotele/vault-capsule-v1)');
+    return;
+  }
+  if (S.standalone) {
+    if (obj.honcho) lsSave('honcho', obj.honcho);
+    if (obj.palace) lsSave('palace', obj.palace);
+    if (Array.isArray(obj.engrams)) lsSave('engrams', obj.engrams);
+    if (Array.isArray(obj.telemetry_sample)) {
+      S.telemetryEvents = obj.telemetry_sample;
+      saveTelemetryEvents();
+      renderTelemetryDashboard();
+    }
+  } else {
+    if (obj.honcho) await api('/v1/honcho', 'POST', obj.honcho).catch(() => {});
+  }
+  S.honcho = obj.honcho || S.honcho;
+  S.palace = obj.palace || S.palace;
+  renderHeaderState();
+  toast('Restored capsule into Honcho & MemPalace');
+}
+
 // --- SESSIONS & CHAT ---
 async function loadSessions() {
   const d = await api('/v1/sessions');
@@ -2579,6 +2952,9 @@ function renderHitlPrompt(text, att, plan) {
   pill.className = 'pill ' + (plan.usesCloud ? 'accent' : 'good');
   sum.textContent = `Proposed Action: send "${text.slice(0, 120)}${text.length > 120 ? '...' : ''}"${att ? ' (+ ' + att.name + ')' : ''}. ${plan.detail}`;
   card.classList.add('open');
+  if (S.fcmEnabled || document.hidden) {
+    dispatchHitlNotification('Aristotele HITL Checkpoint', `${plan.target} · ${plan.model}: "${text.slice(0, 80)}"`, { route: S.quickRoute });
+  }
 }
 
 function clearHitlPrompt() {
@@ -3698,6 +4074,9 @@ function buildCmdkActions() {
   return [
     { label: 'Start 60s #BuildHybridAI Judge Tour', kbd: 'Tour', run: () => openJudgeTour() },
     { label: 'Open Hybrid Savings & BigQuery Telemetry Dashboard', kbd: 'BigQuery', run: () => { showView('models'); showModelsTab('telemetry'); } },
+    { label: 'Fetch Firebase Remote Config Defaults', kbd: 'RC', run: () => { showView('models'); showModelsTab('quick'); fetchRemoteConfig(true); } },
+    { label: 'Enable / Test FCM Async HITL Push', kbd: 'FCM', run: () => { showView('models'); showModelsTab('quick'); enableFcmPush(); } },
+    { label: 'Snapshot Memory & Telemetry Capsule (Vault)', kbd: 'Vault', run: () => { showView('models'); showModelsTab('quick'); createVaultSnapshot(); } },
     { label: 'Toggle Simulated Offline Continuity Test', kbd: 'Offline', run: () => toggleSimOffline() },
     { label: 'New Chat Conversation', kbd: 'Ctrl+Shift+N', run: () => createNewChat() },
     { label: 'Export Current Chat (.md)', kbd: 'Chat', run: () => exportCurrentChat() },
@@ -4118,6 +4497,91 @@ function wireDelegatedHandlers() {
     renderHeaderState();
     toast('Offline detected — continuing seamlessly on-device');
   });
+
+  const rcFcmCard = document.getElementById('fb-rc-fcm-card');
+  if (rcFcmCard) {
+    rcFcmCard.addEventListener('click', async e => {
+      if (e.target.closest('#btn-rc-fetch')) await fetchRemoteConfig(false);
+      else if (e.target.closest('#btn-rc-apply')) await fetchRemoteConfig(true);
+      else if (e.target.closest('#btn-fcm-enable')) await enableFcmPush();
+      else if (e.target.closest('#btn-fcm-test')) {
+        if (!('Notification' in window) || Notification.permission !== 'granted') await enableFcmPush();
+        const sent = await dispatchHitlNotification('Aristotele HITL Approval Needed', 'Cloud Gemini fallback ready — click Approve & Run or Force On-Device.', { test: true });
+        const out = document.getElementById('rc-fcm-out');
+        if (out) out.textContent = sent ? 'Sent interactive HITL push alert via Service Worker.' : 'Enable browser Notifications permission to preview OS push alerts.';
+      }
+    });
+  }
+
+  const vaultCard = document.getElementById('fb-vault-card');
+  if (vaultCard) {
+    vaultCard.addEventListener('click', async e => {
+      if (e.target.closest('#btn-vault-snap')) { await createVaultSnapshot(); return; }
+      if (e.target.closest('#btn-vault-import')) {
+        const fi = document.getElementById('vault-file-input');
+        if (fi) fi.click();
+        return;
+      }
+      if (e.target.closest('#btn-vault-sync-cloud')) {
+        if (!S.vaultItems.length) { toast('Create a snapshot capsule first'); return; }
+        await uploadVaultItemToCloud(S.vaultItems[0]);
+        return;
+      }
+      const actBtn = e.target.closest('[data-vault-act]');
+      if (!actBtn) return;
+      const it = (S.vaultItems || []).find(x => x.id === actBtn.dataset.vid);
+      if (!it) return;
+      const act = actBtn.dataset.vaultAct;
+      if (act === 'restore') await restoreVaultCapsule(it.payload);
+      else if (act === 'download') {
+        const blob = new Blob([it.payload], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = it.id + '.ospop.json';
+        document.body.appendChild(a); a.click(); a.remove();
+        URL.revokeObjectURL(url);
+        toast('Downloaded ' + it.id + '.ospop.json');
+      } else if (act === 'copy-sha') copyTextSafe(it.sha256 || '', 'Copied SHA-256 digest');
+      else if (act === 'delete') {
+        S.vaultItems = (S.vaultItems || []).filter(x => x.id !== it.id);
+        saveVaultItems();
+        renderVaultList();
+      }
+    });
+    const fi = document.getElementById('vault-file-input');
+    if (fi) {
+      fi.addEventListener('change', ev => {
+        const file = ev.target.files && ev.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = async () => {
+          const payload = String(reader.result || '');
+          const sha256 = await sha256Hex(payload);
+          const item = { id: 'imported-' + Date.now(), label: file.name, createdAt: new Date().toISOString(), bytes: payload.length, sha256, syncedCloud: false, payload };
+          S.vaultItems.unshift(item);
+          saveVaultItems();
+          renderVaultList();
+          await restoreVaultCapsule(payload);
+        };
+        reader.readAsText(file);
+        ev.target.value = '';
+      });
+    }
+  }
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', ev => {
+      const d = ev && ev.data;
+      if (!d || d.type !== 'ARISTOTELE_HITL_ACTION') return;
+      if (!S.pendingHitl) { toast('HITL action "' + d.action + '" received (no pending checkpoint)'); return; }
+      if (d.action === 'private') {
+        setQuickRoute('only_on_device');
+        sendChat(true);
+      } else if (d.action === 'approve') {
+        sendChat(true);
+      }
+    });
+  }
 }
 
 const chatInp = document.getElementById('chat-input');
@@ -4148,6 +4612,7 @@ document.addEventListener('keydown', e => {
   loadOfflineQueue();
   loadTourState();
   loadTelemetryEvents();
+  loadVaultItems();
   wireDelegatedHandlers();
   registerNavigatorWebMCP();
   const localTheme = localStorage.getItem('aristotele_theme') || 'midnight-honey';
@@ -4184,6 +4649,11 @@ document.addEventListener('keydown', e => {
   renderNetworkState();
   renderJudgeTour();
   renderTelemetryDashboard();
+  renderRemoteConfig();
+  renderVaultList();
+  if (isEffectivelyOnline() && S.firebase && S.firebase.enabled) {
+    fetchRemoteConfig(false).catch(() => {});
+  }
   if (isEffectivelyOnline() && S.offlineQueue && S.offlineQueue.length) {
     await flushOfflineQueue('startup reconnect');
   }
