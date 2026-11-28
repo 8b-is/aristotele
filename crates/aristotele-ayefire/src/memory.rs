@@ -28,6 +28,9 @@ pub struct UserConfig {
     pub fallback_providers: Vec<String>,
     pub default_model: String,
     pub default_rung: u8,
+    pub theme: String,
+    pub developer_mode: bool,
+    pub provider_keys: Vec<(String, String)>,
 }
 
 impl Default for UserConfig {
@@ -36,7 +39,6 @@ impl Default for UserConfig {
             primary_provider: "kolibry".to_string(),
             fallback_providers: vec![
                 "ollama".to_string(),
-                "osaurus".to_string(),
                 "openrouter".to_string(),
                 "anthropic".to_string(),
                 "gemini".to_string(),
@@ -44,12 +46,21 @@ impl Default for UserConfig {
             ],
             default_model: "kolibry-pack5".to_string(),
             default_rung: CapabilityRung::Rung1WorkspaceRead as u8,
+            theme: "midnight-honey".to_string(),
+            developer_mode: false,
+            provider_keys: Vec::new(),
         }
     }
 }
 
 impl UserConfig {
     pub fn to_json(&self) -> JsonValue {
+        let key_entries: Vec<(String, JsonValue)> = self
+            .provider_keys
+            .iter()
+            .filter(|(k, v)| !k.trim().is_empty() && !v.trim().is_empty())
+            .map(|(k, v)| (k.clone(), JsonValue::Str(v.clone())))
+            .collect();
         JsonValue::obj(vec![
             (
                 "primary_provider",
@@ -66,6 +77,9 @@ impl UserConfig {
             ),
             ("default_model", JsonValue::Str(self.default_model.clone())),
             ("default_rung", JsonValue::Int(self.default_rung as i64)),
+            ("theme", JsonValue::Str(self.theme.clone())),
+            ("developer_mode", JsonValue::Bool(self.developer_mode)),
+            ("provider_keys", JsonValue::Obj(key_entries)),
         ])
     }
 
@@ -86,7 +100,45 @@ impl UserConfig {
         if let Some(r) = val.get("default_rung").and_then(|v| v.as_u64()) {
             cfg.default_rung = (r.min(3)) as u8;
         }
+        if let Some(t) = val.get("theme").and_then(|v| v.as_str())
+            && !t.trim().is_empty()
+        {
+            cfg.theme = t.to_string();
+        }
+        if let Some(dm) = val.get("developer_mode").and_then(|v| v.as_bool()) {
+            cfg.developer_mode = dm;
+        }
+        if let Some(entries) = val.get("provider_keys").and_then(|v| v.as_object()) {
+            cfg.provider_keys = entries
+                .iter()
+                .filter_map(|(k, v)| {
+                    v.as_str()
+                        .filter(|s| !s.trim().is_empty())
+                        .map(|s| (k.clone(), s.to_string()))
+                })
+                .collect();
+        }
         cfg
+    }
+
+    pub fn key_for(&self, provider_id: &str) -> Option<&str> {
+        let norm = provider_id.trim().to_ascii_lowercase();
+        self.provider_keys
+            .iter()
+            .find(|(k, _)| k.to_ascii_lowercase() == norm)
+            .map(|(_, v)| v.as_str())
+    }
+
+    pub fn set_key(&mut self, provider_id: &str, api_key: &str) {
+        let norm = provider_id.trim().to_ascii_lowercase();
+        if norm.is_empty() {
+            return;
+        }
+        self.provider_keys.retain(|(k, _)| k.to_ascii_lowercase() != norm);
+        let trimmed = api_key.trim();
+        if !trimmed.is_empty() {
+            self.provider_keys.push((norm, trimmed.to_string()));
+        }
     }
 }
 
@@ -363,6 +415,16 @@ pub fn default_connectors() -> Vec<ConnectorConfig> {
             required_rung: 3,
             notes: "LAN RTX 6000 Ada 48GB / high-VRAM cluster node".to_string(),
         },
+        ConnectorConfig {
+            id: "mempalace".to_string(),
+            name: "External MemPalace MCP (Optional)".to_string(),
+            kind: "mcp-stdio".to_string(),
+            enabled: false,
+            target: "mempalace".to_string(),
+            args: Vec::new(),
+            required_rung: 2,
+            notes: "Optional external MemPalace MCP bridge (built-in native MemPalace is already active)".to_string(),
+        },
     ]
 }
 
@@ -443,11 +505,15 @@ impl MemoryStore {
     }
 
     pub fn save_config(&self) -> Result<(), String> {
-        fs::write(
-            self.home_dir.join("config.json"),
-            self.config.to_json().to_json_string(),
-        )
-        .map_err(|e| format!("failed saving config.json: {e}"))
+        let cfg_path = self.home_dir.join("config.json");
+        fs::write(&cfg_path, self.config.to_json().to_json_string())
+            .map_err(|e| format!("failed saving config.json: {e}"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&cfg_path, fs::Permissions::from_mode(0o600));
+        }
+        Ok(())
     }
 
     pub fn save_policy(&self) -> Result<(), String> {

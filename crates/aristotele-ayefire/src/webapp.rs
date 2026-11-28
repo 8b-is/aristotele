@@ -1,564 +1,1377 @@
 //! Self-contained, offline-capable Sovereign BeeHive WebApp UI (`GET /` and `GET /app`).
+//! Built for non-technical users first (Hermes-style multi-session chat, built-in MemPalace + Honcho,
+//! 6 curated themes, one-click AI auto-detect) with optional Developer Mode telemetry.
 
-/// Clean, responsive single-file WebApp for Chat, Providers, Integrations, Connectors, Memory/Tools, and Settings.
-pub const WEBAPP_HTML: &str = r##"<!doctype html>
-<html lang="en" data-theme="dark">
+/// Clean, breathable single-file WebApp for Chat, Memory (MemPalace + Honcho), AI Models, Apps/Connectors, and Settings.
+pub const WEBAPP_HTML: &str = r####"<!doctype html>
+<html lang="en" data-theme="midnight-honey">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Aristotele Studio — Sovereign BeeHive</title>
+<title>Aristotele — Personal Sovereign Assistant</title>
 <style>
-:root{
-  --bg:#090b10;--bg2:#0f131b;--panel:#141925;--panel2:#192030;--line:#232c3d;
-  --fg:#edf1f7;--muted:#8f9bb0;--gold:#f5c542;--gold-soft:rgba(245,197,66,.12);
-  --teal:#3bd6c6;--teal-soft:rgba(59,214,198,.12);--rose:#ff6b7a;--rose-soft:rgba(255,107,122,.12);
-  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,sans-serif;
+:root, html[data-theme="midnight-honey"] {
+  --bg:#0b0e14; --bg2:#111622; --panel:#161c2b; --panel2:#1d2538; --line:#273147;
+  --fg:#f1f4f9; --muted:#95a2b8; --accent:#f3c247; --accent-fg:#0b0e14; --accent-soft:rgba(243,194,71,.13);
+  --good:#3bd6c6; --good-soft:rgba(59,214,198,.13); --warn:#ff7684; --warn-soft:rgba(255,118,132,.13);
+  --shadow:0 10px 30px rgba(0,0,0,.35);
 }
-html[data-theme="light"]{
-  --bg:#f6f7fa;--bg2:#ffffff;--panel:#ffffff;--panel2:#eef1f6;--line:#d8dfeb;
-  --fg:#131823;--muted:#5a657a;--gold:#c98a00;--gold-soft:rgba(201,138,0,.11);
-  --teal:#0c8578;--teal-soft:rgba(12,133,120,.1);--rose:#c92a3e;--rose-soft:rgba(201,42,62,.1);
+html[data-theme="daylight-paper"] {
+  --bg:#f7f5f0; --bg2:#ffffff; --panel:#ffffff; --panel2:#efece4; --line:#ded8cb;
+  --fg:#1c1b18; --muted:#68635a; --accent:#b86e00; --accent-fg:#ffffff; --accent-soft:rgba(184,110,0,.11);
+  --good:#0c8578; --good-soft:rgba(12,133,120,.10); --warn:#c92a3e; --warn-soft:rgba(201,42,62,.10);
+  --shadow:0 8px 24px rgba(30,25,15,.08);
+}
+html[data-theme="nordic-frost"] {
+  --bg:#0a111a; --bg2:#0f1926; --panel:#142233; --panel2:#1b2d43; --line:#253c56;
+  --fg:#eef5fc; --muted:#8ea8c3; --accent:#38bdf8; --accent-fg:#07131e; --accent-soft:rgba(56,189,248,.14);
+  --good:#34d399; --good-soft:rgba(52,211,153,.13); --warn:#fb7185; --warn-soft:rgba(251,113,133,.13);
+  --shadow:0 10px 30px rgba(0,0,0,.38);
+}
+html[data-theme="matcha-sage"] {
+  --bg:#f2f6f1; --bg2:#fafcf9; --panel:#ffffff; --panel2:#e6eee4; --line:#cfddcb;
+  --fg:#17241a; --muted:#566a59; --accent:#2d6a4f; --accent-fg:#ffffff; --accent-soft:rgba(45,106,79,.11);
+  --good:#15803d; --good-soft:rgba(21,128,61,.11); --warn:#be123c; --warn-soft:rgba(190,18,60,.10);
+  --shadow:0 8px 24px rgba(20,45,25,.07);
+}
+html[data-theme="sunset-ember"] {
+  --bg:#130d18; --bg2:#1b1222; --panel:#24182d; --panel2:#2e2039; --line:#3f2d4d;
+  --fg:#f9eff4; --muted:#b59ec0; --accent:#fb923c; --accent-fg:#1a0c05; --accent-soft:rgba(251,146,60,.15);
+  --good:#2dd4bf; --good-soft:rgba(45,212,191,.13); --warn:#f43f5e; --warn-soft:rgba(244,63,94,.14);
+  --shadow:0 12px 32px rgba(8,3,14,.45);
+}
+html[data-theme="high-contrast"] {
+  --bg:#000000; --bg2:#0a0a0a; --panel:#121212; --panel2:#1f1f1f; --line:#5a5a5a;
+  --fg:#ffffff; --muted:#d4d4d4; --accent:#ffd400; --accent-fg:#000000; --accent-soft:rgba(255,212,0,.18);
+  --good:#00f59b; --good-soft:rgba(0,245,155,.15); --warn:#ff5c77; --warn-soft:rgba(255,92,119,.18);
+  --shadow:none;
+}
+:root {
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,"Helvetica Neue",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --r:14px;
 }
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 var(--sans);min-height:100vh;display:flex;flex-direction:column}
-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px;background:var(--bg2);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:10}
-.brand{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:.01em}
-.badge{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font:600 11px var(--mono);border:1px solid var(--line);background:var(--panel2);color:var(--muted)}
-.badge.gold{color:var(--gold);border-color:rgba(245,197,66,.35);background:var(--gold-soft)}
-.badge.teal{color:var(--teal);border-color:rgba(59,214,198,.35);background:var(--teal-soft)}
-.badge.rose{color:var(--rose);border-color:rgba(255,107,122,.35);background:var(--rose-soft)}
-.header-pills{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.shell{display:grid;grid-template-columns:220px 1fr;flex:1;min-height:0}
-@media(max-width:780px){.shell{grid-template-columns:1fr}aside{display:flex;overflow-x:auto;border-right:none!important;border-bottom:1px solid var(--line)}}
-aside{background:var(--bg2);border-right:1px solid var(--line);padding:14px 10px}
-.nav-btn{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-radius:10px;border:1px solid transparent;background:none;color:var(--muted);font:600 13.5px var(--sans);cursor:pointer;text-align:left;margin-bottom:4px;white-space:nowrap}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:15px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit}
+.app{display:grid;grid-template-columns:270px 1fr;height:100vh;overflow:hidden}
+aside{background:var(--bg2);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;z-index:20}
+.sb-top{padding:16px 14px 12px;border-bottom:1px solid var(--line)}
+.brand-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.brand{display:flex;align-items:center;gap:9px;font-weight:800;font-size:16px;letter-spacing:-.01em}
+.logo-mark{width:28px;height:28px;border-radius:9px;background:var(--accent-soft);border:1px solid var(--accent);color:var(--accent);display:grid;place-items:center;font:700 12px var(--mono)}
+.new-chat-btn{width:100%;padding:10px 14px;border-radius:11px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-fg);font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;transition:.15s}
+.new-chat-btn:hover{filter:brightness(1.06)}
+.sb-search{margin-top:10px;width:100%;padding:8px 11px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font-size:13.5px}
+.sb-label{padding:12px 16px 6px;font:700 11px var(--sans);text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
+.chat-list{flex:1;overflow-y:auto;padding:4px 10px 10px;min-height:0}
+.sess-item{display:flex;align-items:center;gap:6px;padding:9px 10px;border-radius:10px;cursor:pointer;border:1px solid transparent;margin-bottom:3px;font-size:13.5px;color:var(--muted)}
+.sess-item:hover{background:var(--panel2);color:var(--fg)}
+.sess-item.active{background:var(--accent-soft);color:var(--fg);border-color:var(--accent)}
+.sess-title{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sess-act{opacity:0;display:flex;gap:3px}
+.sess-item:hover .sess-act,.sess-item.active .sess-act{opacity:1}
+.icon-btn{background:none;border:none;cursor:pointer;padding:2px 5px;border-radius:6px;color:var(--muted);font-size:12px}
+.icon-btn:hover{background:var(--panel);color:var(--fg)}
+.sb-nav{border-top:1px solid var(--line);padding:10px;display:flex;flex-direction:column;gap:3px}
+.nav-btn{width:100%;display:flex;align-items:center;justify-content:space-between;padding:9px 12px;border-radius:10px;border:1px solid transparent;background:none;color:var(--muted);font-weight:600;font-size:14px;cursor:pointer;text-align:left}
 .nav-btn:hover{background:var(--panel2);color:var(--fg)}
-.nav-btn.active{background:var(--gold-soft);color:var(--gold);border-color:rgba(245,197,66,.3)}
-main{padding:22px;max-width:1160px;width:100%;margin:0 auto}
-.view{display:none}
+.nav-btn.active{background:var(--accent-soft);color:var(--accent);border-color:rgba(243,194,71,.35)}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--line);background:var(--panel2);color:var(--muted)}
+.pill.accent{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+.pill.good{background:var(--good-soft);color:var(--good);border-color:var(--good)}
+.pill.warn{background:var(--warn-soft);color:var(--warn);border-color:var(--warn)}
+
+.main-col{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--bg)}
+header.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 20px;background:var(--bg2);border-bottom:1px solid var(--line);flex-shrink:0}
+.tb-left{display:flex;align-items:center;gap:10px;min-width:0}
+.tb-title{font-weight:700;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.tb-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.theme-dots{display:flex;align-items:center;gap:5px;padding:4px 8px;border-radius:999px;border:1px solid var(--line);background:var(--panel)}
+.dot{width:15px;height:15px;border-radius:50%;cursor:pointer;border:2px solid transparent;padding:0;transition:.15s}
+.dot.active{border-color:var(--fg);transform:scale(1.15)}
+.mobile-menu{display:none;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:5px 10px;cursor:pointer}
+@media(max-width:860px){
+  .app{grid-template-columns:1fr}
+  aside{position:fixed;inset:0 auto 0 0;width:270px;transform:translateX(-100%);transition:.2s;box-shadow:var(--shadow)}
+  aside.open{transform:translateX(0)}
+  .mobile-menu{display:inline-flex}
+}
+
+.content{flex:1;min-height:0;overflow-y:auto;padding:24px}
+.view{display:none;max-width:1040px;margin:0 auto;width:100%}
 .view.active{display:block}
+#view-chat.active{display:flex;flex-direction:column;height:100%;max-width:860px}
+
+.chat-scroll{flex:1;overflow-y:auto;padding-bottom:14px;display:flex;flex-direction:column;gap:14px}
+.welcome-box{margin:auto 0;padding:28px 12px;text-align:center}
+.welcome-box h1{margin:0 0 8px;font-size:2rem;letter-spacing:-.02em}
+.welcome-box p{margin:0 auto 20px;max-width:560px;color:var(--muted)}
+.offline-cta{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px 18px;max-width:620px;margin:0 auto 22px;display:flex;align-items:center;justify-content:space-between;gap:14px;text-align:left;flex-wrap:wrap}
+.starter-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;max-width:720px;margin:0 auto}
+.starter-card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:13px 15px;text-align:left;cursor:pointer;transition:.15s}
+.starter-card:hover{border-color:var(--accent);transform:translateY(-1px)}
+.starter-card strong{display:block;font-size:14px;margin-bottom:3px}
+.starter-card span{color:var(--muted);font-size:12.5px}
+
+.msg-wrap{display:flex;flex-direction:column;gap:4px}
+.msg-wrap.user{align-items:flex-end}
+.msg-wrap.assistant{align-items:flex-start}
+.bubble{max-width:85%;padding:13px 17px;border-radius:16px;border:1px solid var(--line);line-height:1.6;word-wrap:break-word}
+.msg-wrap.user .bubble{background:var(--accent-soft);border-color:var(--accent);border-bottom-right-radius:5px}
+.msg-wrap.assistant .bubble{background:var(--panel);border-bottom-left-radius:5px;width:fit-content}
+.bubble p{margin:0 0 9px}.bubble p:last-child{margin-bottom:0}
+.bubble ul,.bubble ol{margin:6px 0 9px 20px;padding:0}.bubble li{margin-bottom:4px}
+.bubble code{font:13px var(--mono);background:var(--panel2);padding:2px 6px;border-radius:6px}
+.bubble pre{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:11px 13px;overflow-x:auto;font:12.5px/1.45 var(--mono);margin:8px 0}
+.bubble pre code{background:none;padding:0}
+.bubble blockquote{margin:8px 0;padding:6px 12px;border-left:3px solid var(--accent);background:var(--panel2);border-radius:0 8px 8px 0;color:var(--muted)}
+.msg-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0 4px}
+.tiny-btn{background:none;border:none;color:var(--muted);font-size:12px;cursor:pointer;padding:2px 6px;border-radius:6px}
+.tiny-btn:hover{background:var(--panel2);color:var(--fg)}
+.dev-meta{font:11.5px var(--mono);color:var(--muted);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:5px 10px;margin-top:3px;display:none}
+.dev-meta.show, body.dev-on .dev-meta{display:block}
+.dev-only{display:none!important}
+body.dev-on .dev-only{display:block!important}
+
+.composer{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:10px 12px;display:flex;gap:10px;align-items:flex-end;box-shadow:var(--shadow);flex-shrink:0}
+.composer textarea{flex:1;border:none;background:transparent;color:var(--fg);font:inherit;resize:none;outline:none;max-height:140px;padding:4px 2px}
+.btn{padding:9px 15px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--fg);font-weight:600;font-size:13.5px;cursor:pointer;transition:.15s;display:inline-flex;align-items:center;gap:6px}
+.btn:hover{filter:brightness(1.08)}
+.btn.primary{background:var(--accent);color:var(--accent-fg);border-color:var(--accent);font-weight:700}
+.btn.danger{color:var(--warn);border-color:var(--warn)}
+.btn.sm{padding:6px 11px;font-size:12.5px;border-radius:8px}
+
 .page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:18px}
-.page-head h1{margin:0;font-size:1.45rem;letter-spacing:-.01em}
-.page-head p{margin:3px 0 0;color:var(--muted);font-size:.9rem}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:14px}
-.grid-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:16px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
-.card h3{margin:0 0 8px;font-size:1rem;display:flex;align-items:center;justify-content:space-between;gap:8px}
-.muted{color:var(--muted);font-size:.86rem}
-label{display:block;font:600 12px var(--mono);color:var(--muted);margin:10px 0 4px}
-input,select,textarea{width:100%;padding:9px 11px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font:inherit}
-textarea{font-family:var(--mono);font-size:12.5px;line-height:1.45}
-button.btn{padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--fg);font:600 13px var(--sans);cursor:pointer}
-button.btn:hover{filter:brightness(1.08)}
-button.btn.primary{background:var(--gold);color:#090b10;border-color:var(--gold);font-weight:700}
-button.btn.danger{color:var(--rose);border-color:rgba(255,107,122,.3)}
+.page-head h1{margin:0;font-size:1.55rem;letter-spacing:-.02em}
+.page-head p{margin:4px 0 0;color:var(--muted);font-size:14px}
+.subtabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px;border-bottom:1px solid var(--line);padding-bottom:10px}
+.subtab{padding:7px 14px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--muted);font-weight:600;font-size:13.5px;cursor:pointer}
+.subtab.active{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+.subpanel{display:none}.subpanel.active{display:block}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(275px,1fr));gap:14px}
+.grid-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(350px,1fr));gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:17px}
+.card h3{margin:0 0 8px;font-size:15.5px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.muted{color:var(--muted);font-size:13.5px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.chat-log{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:14px;height:420px;overflow-y:auto;display:flex;flex-direction:column;gap:12px;margin-bottom:12px}
-.msg{max-width:86%;padding:11px 14px;border-radius:12px;border:1px solid var(--line);white-space:pre-wrap}
-.msg.user{align-self:flex-end;background:var(--gold-soft);border-color:rgba(245,197,66,.35)}
-.msg.bot{align-self:flex-start;background:var(--panel)}
-.msg-meta{font:11px var(--mono);color:var(--muted);margin-top:6px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-.chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
-.chip{padding:5px 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel2);color:var(--fg);font:12px var(--mono);cursor:pointer}
-.chip:hover{border-color:var(--gold);color:var(--gold)}
-.switch{position:relative;display:inline-block;width:40px;height:22px;flex-shrink:0}
+label{display:block;font-size:12.5px;font-weight:600;color:var(--muted);margin:10px 0 4px}
+input.inp,select.inp,textarea.inp{width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font:inherit;outline:none}
+input.inp:focus,select.inp:focus,textarea.inp:focus{border-color:var(--accent)}
+textarea.inp.mono{font-family:var(--mono);font-size:12.5px}
+pre.code{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;font:12.5px/1.45 var(--mono);overflow-x:auto;white-space:pre-wrap;margin:8px 0}
+
+.switch{position:relative;display:inline-block;width:42px;height:23px;flex-shrink:0}
 .switch input{opacity:0;width:0;height:0}
 .slider{position:absolute;inset:0;background:var(--line);border-radius:999px;cursor:pointer;transition:.2s}
-.slider:before{content:"";position:absolute;height:16px;width:16px;left:3px;bottom:3px;background:#fff;border-radius:50%;transition:.2s}
-.switch input:checked + .slider{background:var(--teal)}
-.switch input:checked + .slider:before{transform:translateX(18px)}
-.rungs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:6px}
-.rung-btn{padding:10px 8px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--muted);cursor:pointer;text-align:center;font:600 12px var(--mono)}
-.rung-btn.active{border-color:var(--gold);background:var(--gold-soft);color:var(--gold)}
-pre.code{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:11px;font:12px/1.45 var(--mono);overflow-x:auto;white-space:pre-wrap;margin:6px 0}
-.toast{position:fixed;bottom:18px;right:18px;background:var(--panel);border:1px solid var(--gold);color:var(--fg);padding:10px 14px;border-radius:10px;font:600 13px var(--mono);display:none;z-index:50;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.slider:before{content:"";position:absolute;height:17px;width:17px;left:3px;bottom:3px;background:#fff;border-radius:50%;transition:.2s}
+.switch input:checked + .slider{background:var(--good)}
+.switch input:checked + .slider:before{transform:translateX(19px)}
+
+.theme-card{border:2px solid var(--line);border-radius:var(--r);padding:14px;cursor:pointer;background:var(--panel);transition:.15s;text-align:left}
+.theme-card.active{border-color:var(--accent);background:var(--accent-soft)}
+.theme-preview{height:38px;border-radius:8px;display:flex;align-items:center;gap:6px;padding:0 10px;margin-bottom:10px;border:1px solid rgba(128,128,128,.25)}
+.swatch{width:16px;height:16px;border-radius:50%}
+
+.safety-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:8px}
+.safety-card{border:2px solid var(--line);border-radius:12px;padding:13px;cursor:pointer;background:var(--bg);text-align:left}
+.safety-card.active{border-color:var(--accent);background:var(--accent-soft)}
+.safety-card strong{display:block;margin-bottom:4px}
+
+.toast{position:fixed;bottom:20px;right:20px;background:var(--panel);border:1px solid var(--accent);color:var(--fg);padding:11px 16px;border-radius:12px;font-weight:600;font-size:13.5px;display:none;z-index:80;box-shadow:var(--shadow)}
 </style>
 </head>
 <body>
-<header>
-  <div class="brand">
-    <span class="badge gold">0x62</span>
-    <span>Aristotele Studio</span>
-    <span class="badge" id="hdr-ver">v0.3</span>
-  </div>
-  <div class="header-pills">
-    <span class="badge teal" id="hdr-hw">hw: loading</span>
-    <span class="badge gold" id="hdr-prov">provider: kolibry</span>
-    <span class="badge" id="hdr-rung">Rung 1</span>
-    <span class="badge" id="hdr-sphist">SPHIST: 0</span>
-    <button class="btn" onclick="toggleTheme()" title="Switch Dark / Light theme">Theme</button>
-  </div>
-</header>
-
-<div class="shell">
-  <aside>
-    <button class="nav-btn active" onclick="showTab('chat', this)"><span>1. Chat</span><span class="badge">Studio</span></button>
-    <button class="nav-btn" onclick="showTab('providers', this)"><span>2. Providers</span><span class="badge" id="nav-prov-cnt">23</span></button>
-    <button class="nav-btn" onclick="showTab('integrations', this)"><span>3. Integrations</span><span class="badge">8b-is</span></button>
-    <button class="nav-btn" onclick="showTab('connectors', this)"><span>4. Connectors</span><span class="badge" id="nav-conn-cnt">0</span></button>
-    <button class="nav-btn" onclick="showTab('memory', this)"><span>5. Memory &amp; Tools</span><span class="badge" id="nav-eng-cnt">0</span></button>
-    <button class="nav-btn" onclick="showTab('settings', this)"><span>6. Settings &amp; Audit</span><span class="badge">0x62</span></button>
+<div class="app">
+  <aside id="sidebar">
+    <div class="sb-top">
+      <div class="brand-row">
+        <div class="brand"><span class="logo-mark">0x62</span><span>Aristotele</span></div>
+        <span class="pill" id="sb-ver">v0.4</span>
+      </div>
+      <button class="new-chat-btn" onclick="createNewChat()">+ New Chat</button>
+      <input class="sb-search" id="chat-filter" placeholder="Search conversations..." oninput="renderSessionList()">
+    </div>
+    <div class="sb-label">Conversations</div>
+    <div class="chat-list" id="chat-list"></div>
+    <div class="sb-nav">
+      <button class="nav-btn active" data-view="chat" onclick="showView('chat')"><span>Chat</span><span class="pill" id="nav-sess-cnt">0</span></button>
+      <button class="nav-btn" data-view="memory" onclick="showView('memory')"><span>Memory</span><span class="pill" id="nav-mem-cnt">0</span></button>
+      <button class="nav-btn" data-view="models" onclick="showView('models')"><span>AI Models</span><span class="pill" id="nav-prov-cnt">23</span></button>
+      <button class="nav-btn" data-view="apps" onclick="showView('apps')"><span>Apps &amp; Tools</span><span class="pill" id="nav-conn-cnt">0</span></button>
+      <button class="nav-btn" data-view="settings" onclick="showView('settings')"><span>Settings</span></button>
+    </div>
   </aside>
 
-  <main>
-    <!-- CHAT -->
-    <section id="tab-chat" class="view active">
-      <div class="page-head">
-        <div><h1>BeeHive Studio</h1><p>Routes across O(1) Engrams, F_TOSS 9-step coordinator, local kolibry ASM/Metal, and connected providers.</p></div>
-        <button class="btn" onclick="refreshAll()">Refresh State</button>
+  <div class="main-col">
+    <header class="topbar">
+      <div class="tb-left">
+        <button class="mobile-menu" onclick="toggleSidebar()">Menu</button>
+        <div class="tb-title" id="top-chat-title" onclick="promptRenameCurrent()" title="Click to rename chat">New chat</div>
       </div>
-      <div class="chips">
-        <button class="chip" onclick="quickPrompt('Check workspace architecture and status')">Workspace architecture</button>
-        <button class="chip" onclick="quickPrompt('Run kolibry pack5 telemetry summary')">kolibry telemetry</button>
-        <button class="chip" onclick="quickPrompt('What capabilities are active?')">Active capabilities</button>
+      <div class="tb-right">
+        <button class="pill accent" id="top-model-pill" onclick="showView('models')" style="cursor:pointer" title="Choose AI Model">Offline Mode</button>
+        <div class="theme-dots" id="top-theme-dots" title="Switch Theme"></div>
+        <button class="btn sm" id="dev-toggle-btn" onclick="toggleDevMode()">Dev Mode: Off</button>
       </div>
-      <div id="chat-log" class="chat-log"></div>
-      <div class="row">
-        <textarea id="chat-input" rows="2" style="flex:1" placeholder="Ask Aristotele... (Cmd/Ctrl+Enter to send)"></textarea>
-        <button class="btn primary" style="height:58px;padding-inline:22px" onclick="sendChat()">Send</button>
-      </div>
-    </section>
+    </header>
 
-    <!-- PROVIDERS -->
-    <section id="tab-providers" class="view">
-      <div class="page-head">
-        <div><h1>Model Providers (23 Built-In)</h1><p>Click <strong>Set Active</strong> on any local daemon, cloud HTTPS key provider, or zero-billing CLI subscription bridge.</p></div>
-        <button class="btn" onclick="loadProviders()">Re-probe Endpoints</button>
-      </div>
-      <div id="providers-grid" class="grid"></div>
-    </section>
+    <div class="content">
+      <!-- CHAT -->
+      <section id="view-chat" class="view active">
+        <div id="chat-scroll" class="chat-scroll"></div>
+        <div class="composer">
+          <textarea id="chat-input" rows="2" placeholder="Message Aristotele... (e.g. 'Hello' or 'Remember that I prefer concise replies')"></textarea>
+          <button class="btn primary" onclick="sendChat()">Send</button>
+        </div>
+      </section>
 
-    <!-- INTEGRATIONS -->
-    <section id="tab-integrations" class="view">
-      <div class="page-head">
-        <div><h1>Protocols &amp; 8b-is Ecosystem</h1><p>Drop-in endpoints for Cursor, Claude Code, OpenAI SDKs, MCP hosts, A2A agents, and companion 8b-is tools.</p></div>
-      </div>
-      <div class="grid-2" style="margin-bottom:16px">
-        <div class="card">
-          <h3>OpenAI / Osaurus / Cursor <span class="badge teal">HTTP + SSE</span></h3>
-          <pre class="code" id="snip-openai"></pre>
-        </div>
-        <div class="card">
-          <h3>Anthropic / Claude Code <span class="badge teal">/v1/messages</span></h3>
-          <pre class="code" id="snip-anthropic"></pre>
-        </div>
-        <div class="card">
-          <h3>MCP 2.0 Server (stdio &amp; HTTP) <span class="badge gold">2024-11-05</span></h3>
-          <pre class="code" id="snip-mcp"></pre>
-        </div>
-        <div class="card">
-          <h3>Google A2A &amp; Webhooks <span class="badge">/a2a</span></h3>
-          <pre class="code" id="snip-a2a"></pre>
-        </div>
-      </div>
-      <div class="page-head"><div><h1>8b-is &amp; Rust Stack Status</h1></div></div>
-      <div id="eco-grid" class="grid"></div>
-    </section>
-
-    <!-- CONNECTORS -->
-    <section id="tab-connectors" class="view">
-      <div class="page-head">
-        <div><h1>Connectors</h1><p>Enable, test, or register external MCP servers, OpenAI endpoints, CLI tools, and outgoing webhooks.</p></div>
-        <button class="btn" onclick="loadConnectors()">Refresh</button>
-      </div>
-      <div id="connectors-grid" class="grid" style="margin-bottom:18px"></div>
-      <div class="card">
-        <h3>Add or Update Connector</h3>
-        <div class="grid">
-          <div><label>ID (slug)</label><input id="c-id" placeholder="e.g. my-mcp"></div>
-          <div><label>Display Name</label><input id="c-name" placeholder="My External MCP"></div>
-          <div><label>Kind</label>
-            <select id="c-kind">
-              <option value="mcp-stdio">mcp-stdio</option>
-              <option value="mcp-http">mcp-http</option>
-              <option value="openai-provider">openai-provider</option>
-              <option value="cli-tool">cli-tool</option>
-              <option value="webhook-out">webhook-out</option>
-            </select>
+      <!-- MEMORY (HONCHO + MEMPALACE + NOTES + ENGRAMS) -->
+      <section id="view-memory" class="view">
+        <div class="page-head">
+          <div>
+            <h1>Memory System</h1>
+            <p>Powered by built-in <strong>Honcho</strong> (understands your style &amp; goals) and <strong>MemPalace</strong> (organizes notes &amp; facts cleanly).</p>
           </div>
-          <div><label>Target (binary or URL)</label><input id="c-target" placeholder="st or http://127.0.0.1:8088/mcp"></div>
-          <div><label>Args (space separated)</label><input id="c-args" placeholder="--mcp"></div>
-          <div><label>Required Rung (0-3)</label><input id="c-rung" type="number" min="0" max="3" value="2"></div>
+          <button class="btn" onclick="loadMemoryHub()">Refresh Memory</button>
         </div>
-        <label>Notes</label><input id="c-notes" placeholder="Optional description">
-        <div class="row" style="margin-top:12px"><button class="btn primary" onclick="saveConnector()">Save Connector</button></div>
-      </div>
-    </section>
-
-    <!-- MEMORY & TOOLS -->
-    <section id="tab-memory" class="view">
-      <div class="page-head">
-        <div><h1>Default Memory, Engrams &amp; Tools</h1><p>Edit Hermes-compatible Markdown memory, inspect O(1) Engrams, and invoke honest-auth gated tools.</p></div>
-      </div>
-      <div class="grid-2">
-        <div class="card">
-          <h3>Persistent Memory Docs</h3>
-          <div class="row" style="margin-bottom:8px">
-            <button class="btn" onclick="selectDoc('MEMORY.md')">MEMORY.md</button>
-            <button class="btn" onclick="selectDoc('USER.md')">USER.md</button>
-            <button class="btn" onclick="selectDoc('SOUL.md')">SOUL.md</button>
-          </div>
-          <textarea id="mem-editor" rows="12"></textarea>
-          <div class="row" style="margin-top:8px">
-            <button class="btn primary" onclick="saveMemoryDoc()">Save Document</button>
-            <input id="mem-search-q" style="flex:1" placeholder="Search memory & SKILL.md...">
-            <button class="btn" onclick="searchMemory()">Search</button>
-          </div>
-          <pre class="code" id="mem-search-out">Memory status loaded.</pre>
+        <div class="subtabs">
+          <button class="subtab active" onclick="showMemTab('honcho', this)">About You (Honcho)</button>
+          <button class="subtab" onclick="showMemTab('palace', this)">Memory Palace</button>
+          <button class="subtab" onclick="showMemTab('notes', this)">Notes &amp; Diary</button>
+          <button class="subtab" onclick="showMemTab('engrams', this)">Instant Answers</button>
         </div>
 
-        <div class="card">
-          <h3>Interactive Tool Runner <span class="badge gold" id="tool-rung-badge">honest-auth</span></h3>
-          <label>Select Tool</label>
-          <select id="tool-select"></select>
-          <label>Arguments JSON</label>
-          <textarea id="tool-args" rows="3">{}</textarea>
-          <div class="row" style="margin-top:8px">
-            <button class="btn primary" onclick="runTool()">Run Tool</button>
-            <button class="btn" onclick="loadEngrams()">Reload Engrams</button>
-          </div>
-          <pre class="code" id="tool-out">Select any MCP tool and click Run Tool.</pre>
-          <label>O(1) Engram Table (<span id="eng-cnt">0</span>) &amp; Skills (<span id="skill-cnt">0</span>)</label>
-          <pre class="code" id="engram-out">[]</pre>
-        </div>
-      </div>
-    </section>
+        <div id="mem-honcho" class="subpanel active">
+          <div class="grid-2">
+            <div class="card">
+              <h3>Your Profile &amp; Preferences</h3>
+              <label>Your Name</label>
+              <input class="inp" id="h-name" placeholder="What should Aristotele call you?">
+              <label>Assistant Name</label>
+              <input class="inp" id="h-aname" placeholder="Aristotele">
+              <label>How Aristotele Should Talk</label>
+              <select class="inp" id="h-style">
+                <option value="warm, clear & helpful">Warm, clear &amp; helpful</option>
+                <option value="short & direct">Short &amp; direct</option>
+                <option value="friendly step-by-step coach">Friendly step-by-step coach</option>
+                <option value="deep technical collaborator">Deep technical collaborator</option>
+              </select>
+              <div class="row" style="justify-content:space-between;margin-top:14px">
+                <div>
+                  <strong>Auto-Learn as We Chat</strong>
+                  <div class="muted">Automatically notice your name, goals &amp; "remember..." requests</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="h-autolearn"><span class="slider"></span></label>
+              </div>
+              <label>Honcho Summary (Context Given to AI Models)</label>
+              <textarea class="inp" id="h-summary" rows="3"></textarea>
+              <div class="row" style="margin-top:12px">
+                <button class="btn primary" onclick="saveHonchoProfile()">Save Profile</button>
+              </div>
+            </div>
 
-    <!-- SETTINGS & AUDIT -->
-    <section id="tab-settings" class="view">
-      <div class="page-head">
-        <div><h1>Settings &amp; SPHIST/1 Audit</h1><p>Simple live controls persisted directly to <code>config.json</code> and <code>policy.json</code>.</p></div>
-      </div>
-      <div class="grid-2">
-        <div class="card">
-          <h3>Runtime &amp; Provider Settings</h3>
-          <label>Primary Provider Preset or URL</label>
-          <select id="s-provider"></select>
-          <label>Default Model</label>
-          <input id="s-model" placeholder="kolibry-pack5">
-          <label>Fallback Chain (comma separated)</label>
-          <input id="s-fallbacks" placeholder="ollama, osaurus, openrouter, anthropic, gemini, openai">
-          <label>honest-auth Capability Rung</label>
-          <div class="rungs" id="s-rungs">
-            <button class="rung-btn" data-rung="0" onclick="pickRung(0)">Rung 0<br>ReadOnly</button>
-            <button class="rung-btn" data-rung="1" onclick="pickRung(1)">Rung 1<br>Workspace</button>
-            <button class="rung-btn" data-rung="2" onclick="pickRung(2)">Rung 2<br>ToolExec</button>
-            <button class="rung-btn" data-rung="3" onclick="pickRung(3)">Rung 3<br>ExternalNet</button>
-          </div>
-          <label>Denied Programs (policy.json, comma separated)</label>
-          <input id="s-denied" placeholder="rm, mkfs, dd, shutdown">
-          <label>Allowed Programs Override (optional, empty = unrestricted except denied)</label>
-          <input id="s-allowed" placeholder="">
-          <div class="row" style="margin-top:14px">
-            <button class="btn primary" onclick="saveSettings()">Save Settings</button>
-            <button class="btn" onclick="loadSettings()">Revert</button>
+            <div class="card">
+              <h3>What Honcho Knows <span class="pill" id="h-card-cnt">0 cards</span></h3>
+              <div class="row" style="margin-bottom:10px">
+                <select class="inp" id="hc-cat" style="width:140px">
+                  <option value="preference">Preference</option>
+                  <option value="goal">Goal</option>
+                  <option value="fact">Fact</option>
+                  <option value="style">Style</option>
+                </select>
+                <input class="inp" id="hc-text" style="flex:1" placeholder="e.g. Prefers plain explanations">
+                <button class="btn primary sm" onclick="addHonchoCard()">Add</button>
+              </div>
+              <div id="honcho-cards" style="display:flex;flex-direction:column;gap:8px"></div>
+            </div>
           </div>
         </div>
 
-        <div class="card">
-          <h3>SPHIST/1 Cryptographic Audit <span class="badge teal">0x62 Verified</span></h3>
-          <pre class="code" id="sphist-out">loading...</pre>
-          <div class="row" style="margin-top:8px">
-            <button class="btn" onclick="loadHealth()">Verify SPHIST/1</button>
+        <div id="mem-palace" class="subpanel">
+          <div class="card" style="margin-bottom:14px">
+            <div class="row" style="justify-content:space-between;margin-bottom:10px">
+              <div class="row" id="palace-wings"></div>
+              <div class="row">
+                <input class="inp" id="p-new-wing" style="width:140px" placeholder="New wing...">
+                <button class="btn sm" onclick="addPalaceWing()">+ Wing</button>
+              </div>
+            </div>
+            <div class="row">
+              <input class="inp" id="p-search" style="flex:1" placeholder="Search memories across wings & rooms..." oninput="searchPalace()">
+              <button class="btn primary sm" onclick="searchPalace()">Search</button>
+            </div>
           </div>
-          <label>State Home Directory</label>
-          <pre class="code" id="home-out">-</pre>
+
+          <div class="grid-2" style="margin-bottom:16px">
+            <div class="card">
+              <h3>Save a Memory Drawer</h3>
+              <div class="grid" style="grid-template-columns:1fr 1fr">
+                <div><label>Wing (Area)</label><select class="inp" id="p-wing"></select></div>
+                <div><label>Room (Topic)</label><input class="inp" id="p-room" placeholder="e.g. travel, coding, ideas"></div>
+              </div>
+              <label>Title</label>
+              <input class="inp" id="p-title" placeholder="Short title (optional)">
+              <label>Memory Note</label>
+              <textarea class="inp" id="p-content" rows="3" placeholder="Write anything important to keep in this room..."></textarea>
+              <div class="grid" style="grid-template-columns:2fr 1fr">
+                <div><label>Tags (comma separated)</label><input class="inp" id="p-tags" placeholder="recipe, favorite"></div>
+                <div><label>Importance (1-5)</label><input class="inp" id="p-imp" type="number" min="1" max="5" value="4"></div>
+              </div>
+              <div class="row" style="margin-top:12px">
+                <button class="btn primary" onclick="addPalaceDrawer()">Save Drawer</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>Knowledge Graph Timeline <span class="pill" id="kg-cnt">0</span></h3>
+              <p class="muted" style="margin-top:0">Track facts over time and mark old facts outdated without losing history.</p>
+              <div class="grid" style="grid-template-columns:1fr 1fr 1fr;gap:8px">
+                <input class="inp" id="kg-s" placeholder="Subject (Peter)">
+                <input class="inp" id="kg-p" placeholder="Relation (uses)">
+                <input class="inp" id="kg-o" placeholder="Object (Mac Studio)">
+              </div>
+              <div class="row" style="margin:8px 0 12px">
+                <button class="btn primary sm" onclick="addKgTriple()">Add Fact</button>
+              </div>
+              <div id="kg-list" style="display:flex;flex-direction:column;gap:8px;max-height:240px;overflow-y:auto"></div>
+            </div>
+          </div>
+
+          <div class="card" style="margin-bottom:16px">
+            <h3>Memory Drawers <span class="pill" id="p-drawer-cnt">0</span></h3>
+            <div id="palace-drawers" class="grid"></div>
+          </div>
+
+          <div class="card">
+            <h3>Cross-Wing Tunnels</h3>
+            <div class="row" style="margin-bottom:10px">
+              <input class="inp" id="tun-fw" style="width:120px" placeholder="from wing">
+              <input class="inp" id="tun-fr" style="width:120px" placeholder="from room">
+              <span class="muted">-&gt;</span>
+              <input class="inp" id="tun-tw" style="width:120px" placeholder="to wing">
+              <input class="inp" id="tun-tr" style="width:120px" placeholder="to room">
+              <input class="inp" id="tun-lbl" style="flex:1" placeholder="Connection label">
+              <button class="btn sm" onclick="addPalaceTunnel()">Link Rooms</button>
+            </div>
+            <div id="palace-tunnels" class="row"></div>
+          </div>
         </div>
-      </div>
-    </section>
-  </main>
+
+        <div id="mem-notes" class="subpanel">
+          <div class="grid-2">
+            <div class="card">
+              <h3>Markdown Memory Files</h3>
+              <div class="row" style="margin-bottom:8px">
+                <button class="btn sm" onclick="selectDoc('MEMORY.md')">MEMORY.md</button>
+                <button class="btn sm" onclick="selectDoc('USER.md')">USER.md</button>
+                <button class="btn sm" onclick="selectDoc('SOUL.md')">SOUL.md</button>
+              </div>
+              <textarea class="inp mono" id="mem-editor" rows="13"></textarea>
+              <div class="row" style="margin-top:10px">
+                <button class="btn primary" onclick="saveMemoryDoc()">Save Document</button>
+              </div>
+            </div>
+            <div class="card">
+              <h3>Agent Diary</h3>
+              <div class="row" style="margin-bottom:10px">
+                <input class="inp" id="diary-topic" style="width:140px" placeholder="Topic">
+                <input class="inp" id="diary-entry" style="flex:1" placeholder="Write a diary observation...">
+                <button class="btn primary sm" onclick="addDiaryEntry()">Record</button>
+              </div>
+              <div id="diary-list" style="display:flex;flex-direction:column;gap:8px;max-height:310px;overflow-y:auto"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="mem-engrams" class="subpanel">
+          <div class="card">
+            <h3>Pinned Instant Answers (Zero-Latency Cache)</h3>
+            <p class="muted">When you click <strong>Pin Instant Answer</strong> on any reply, Aristotele recalls it instantaneously without hitting external APIs.</p>
+            <div id="engram-list" class="grid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- AI MODELS -->
+      <section id="view-models" class="view">
+        <div class="page-head">
+          <div>
+            <h1>Connect AI Models</h1>
+            <p>Use free private local AI (Ollama / LM Studio), paste a cloud API key cleanly here, or bridge an installed CLI.</p>
+          </div>
+          <div class="row">
+            <button class="btn primary" onclick="autoDetectProviders()">Auto-Detect Local AI</button>
+            <button class="btn" onclick="loadProviders()">Refresh</button>
+          </div>
+        </div>
+        <div class="card" id="autodetect-banner" style="margin-bottom:16px;display:none"></div>
+        <div id="models-sections"></div>
+      </section>
+
+      <!-- APPS & TOOLS -->
+      <section id="view-apps" class="view">
+        <div class="page-head">
+          <div>
+            <h1>Apps, Connectors &amp; Tools</h1>
+            <p>Turn companion tools on or off, or connect Aristotele into apps like Cursor and Claude Code.</p>
+          </div>
+          <button class="btn" onclick="loadAppsTab()">Refresh</button>
+        </div>
+        <div id="connectors-grid" class="grid" style="margin-bottom:18px"></div>
+        <div class="card" style="margin-bottom:18px">
+          <h3>Add Custom App Connector</h3>
+          <div class="grid">
+            <div><label>ID (short slug)</label><input class="inp" id="c-id" placeholder="my-tool"></div>
+            <div><label>Name</label><input class="inp" id="c-name" placeholder="My Tool"></div>
+            <div><label>Type</label>
+              <select class="inp" id="c-kind">
+                <option value="mcp-stdio">Local MCP App (command)</option>
+                <option value="mcp-http">Remote MCP URL</option>
+                <option value="openai-provider">OpenAI-Compatible Server</option>
+                <option value="cli-tool">Terminal Tool</option>
+                <option value="webhook-out">Outgoing Webhook</option>
+              </select>
+            </div>
+            <div><label>Target (command or URL)</label><input class="inp" id="c-target" placeholder="http://127.0.0.1:8088/mcp"></div>
+            <div><label>Arguments</label><input class="inp" id="c-args" placeholder="--mcp"></div>
+            <div><label>Safety Level (0-3)</label><input class="inp" id="c-rung" type="number" min="0" max="3" value="2"></div>
+          </div>
+          <label>Description</label><input class="inp" id="c-notes" placeholder="Optional helpful note">
+          <div class="row" style="margin-top:12px"><button class="btn primary" onclick="saveConnector()">Save Connector</button></div>
+        </div>
+
+        <div class="grid-2" style="margin-bottom:18px">
+          <div class="card"><h3>Use Aristotele Inside Cursor / OpenAI Apps</h3><pre class="code" id="snip-openai"></pre></div>
+          <div class="card"><h3>Use Aristotele Inside Claude Code</h3><pre class="code" id="snip-anthropic"></pre></div>
+        </div>
+
+        <div class="dev-only">
+          <div class="page-head" style="margin-top:18px"><div><h1>Developer Tools &amp; 8b-is Ecosystem</h1></div></div>
+          <div class="grid-2" style="margin-bottom:16px">
+            <div class="card">
+              <h3>Interactive MCP Tool Runner</h3>
+              <label>Tool</label><select class="inp" id="tool-select"></select>
+              <label>Arguments JSON</label><textarea class="inp mono" id="tool-args" rows="3">{}</textarea>
+              <div class="row" style="margin-top:10px"><button class="btn primary sm" onclick="runTool()">Run Tool</button></div>
+              <pre class="code" id="tool-out">Pick a tool and click Run.</pre>
+            </div>
+            <div class="card">
+              <h3>MCP &amp; A2A Snippets</h3>
+              <pre class="code" id="snip-mcp"></pre>
+              <pre class="code" id="snip-a2a"></pre>
+            </div>
+          </div>
+          <div id="eco-grid" class="grid"></div>
+        </div>
+      </section>
+
+      <!-- SETTINGS -->
+      <section id="view-settings" class="view">
+        <div class="page-head">
+          <div>
+            <h1>Settings &amp; Appearance</h1>
+            <p>Choose your favorite theme, adjust safety permissions cleanly, and inspect local storage.</p>
+          </div>
+          <button class="btn primary" onclick="saveSettings()">Save Settings</button>
+        </div>
+
+        <div class="card" style="margin-bottom:16px">
+          <h3>Appearance — 6 Curated Themes</h3>
+          <div class="grid" id="theme-gallery"></div>
+        </div>
+
+        <div class="card" style="margin-bottom:16px">
+          <h3>Safety &amp; Permissions</h3>
+          <p class="muted">Choose how much access Aristotele has on your computer.</p>
+          <div class="safety-grid" id="safety-cards"></div>
+          <div class="grid" style="margin-top:14px">
+            <div><label>Active AI Provider</label><input class="inp" id="set-prov" placeholder="kolibry"></div>
+            <div><label>Default Model</label><input class="inp" id="set-model" placeholder="kolibry-pack5"></div>
+            <div><label>Backup Providers (comma separated)</label><input class="inp" id="set-fbs"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <div>
+              <h3>Developer Mode &amp; Sovereign Audit</h3>
+              <div class="muted">Show technical witness seals, command safety allow/deny rules, and MCP tool runner.</div>
+            </div>
+            <label class="switch"><input type="checkbox" id="set-devmode" onchange="onDevSwitch(this.checked)"><span class="slider"></span></label>
+          </div>
+          <div class="dev-only" style="margin-top:12px">
+            <div class="grid">
+              <div><label>Blocked Programs</label><input class="inp" id="set-deny"></div>
+              <div><label>Allowed Programs (blank = policy default)</label><input class="inp" id="set-allow"></div>
+            </div>
+            <pre class="code" id="audit-out" style="margin-top:12px">Loading audit state...</pre>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
 </div>
 
 <div id="toast" class="toast"></div>
 
 <script>
-const ORIGIN = window.location.origin;
-let CUR_DOC = 'MEMORY.md';
-let MEM_DOCS = {};
-let PICKED_RUNG = 1;
-let CHAT_HIST = [];
+const THEMES = [
+  { id:'midnight-honey', name:'Midnight Honey', desc:'Warm obsidian & gold', colors:['#0b0e14','#161c2b','#f3c247'] },
+  { id:'daylight-paper', name:'Daylight Paper', desc:'Clean warm editorial light', colors:['#f7f5f0','#ffffff','#b86e00'] },
+  { id:'nordic-frost',   name:'Nordic Frost',   desc:'Deep slate & glacier cyan', colors:['#0a111a','#142233','#38bdf8'] },
+  { id:'matcha-sage',    name:'Matcha Sage',    desc:'Botanical daylight calm', colors:['#f2f6f1','#ffffff','#2d6a4f'] },
+  { id:'sunset-ember',   name:'Sunset Ember',   desc:'Twilight plum & amber', colors:['#130d18','#24182d','#fb923c'] },
+  { id:'high-contrast',  name:'High Contrast',  desc:'Crisp AAA accessibility', colors:['#000000','#121212','#ffd400'] }
+];
 
-function toast(msg){
-  const el=document.getElementById('toast');
-  el.textContent=msg;
-  el.style.display='block';
-  clearTimeout(window._t);
-  window._t=setTimeout(()=>el.style.display='none',2600);
-}
-function toggleTheme(){
-  const h=document.documentElement;
-  h.dataset.theme = h.dataset.theme==='dark' ? 'light' : 'dark';
-}
-function showTab(name, btn){
-  document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
-  document.querySelectorAll('.nav-btn').forEach(b=>b.classList.remove('active'));
-  document.getElementById('tab-'+name).classList.add('active');
-  if(btn) btn.classList.add('active');
-}
-async function api(path, body){
-  const opt = body===undefined ? {method:'GET'} : {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
-  const r = await fetch(path, opt);
-  return await r.json();
-}
-function esc(s){return String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}
+const SAFETY_LEVELS = [
+  { rung:0, title:'Chat Only', desc:'Answers & memory only — cannot read files or access web.' },
+  { rung:1, title:'Read Files', desc:'Can inspect your folder notes and project files safely.' },
+  { rung:2, title:'Run Tools', desc:'Can launch approved local connectors & tools.' },
+  { rung:3, title:'Full AI + Web', desc:'Required for cloud AI models (OpenAI, Claude, Gemini) & web tools.' }
+];
 
-function populateSnippets(ws){
-  document.getElementById('snip-openai').textContent =
-    `OPENAI_BASE_URL=${ORIGIN}/v1\nOPENAI_API_KEY=local\ncurl ${ORIGIN}/v1/chat/completions \\\n  -H 'Content-Type: application/json' \\\n  -d '{"model":"aristotele-beehive","messages":[{"role":"user","content":"status"}]}'`;
-  document.getElementById('snip-anthropic').textContent =
-    `ANTHROPIC_BASE_URL=${ORIGIN}\nANTHROPIC_API_KEY=local\ncurl ${ORIGIN}/v1/messages \\\n  -H 'Content-Type: application/json' \\\n  -d '{"model":"claude-sonnet-4","max_tokens":256,"messages":[{"role":"user","content":"hello"}]}'`;
-  document.getElementById('snip-mcp').textContent =
-    JSON.stringify({mcpServers:{aristotele:{command:'aristotele',args:['mcp','--workspace',ws||'YOUR_REPO','--rung','1']}}},null,2);
-  document.getElementById('snip-a2a').textContent =
-    `Agent Card: GET ${ORIGIN}/.well-known/agent.json\nA2A Task:   POST ${ORIGIN}/a2a\nWebhook:    POST ${ORIGIN}/v1/webhook  {"text":"..."}`;
-}
+let S = {
+  settings: {},
+  sessions: [],
+  activeSession: null,
+  honcho: null,
+  palace: null,
+  activeWing: 'all',
+  currentDoc: 'MEMORY.md',
+  devMode: false
+};
 
-async function loadHealth(){
-  const h = await api('/health');
-  document.getElementById('hdr-ver').textContent = 'v'+(h.version||'0.3.0');
-  document.getElementById('hdr-hw').textContent = `${h.os}/${h.arch} · ${h.cpu_isa}`;
-  document.getElementById('hdr-sphist').textContent = `SPHIST: ${h.sphist_events}`;
-  const sp = await api('/v1/sphist');
-  document.getElementById('sphist-out').textContent = JSON.stringify(sp, null, 2);
-}
+const api = async (path, method='GET', body=null) => {
+  const opt = { method, headers: {'Content-Type':'application/json'} };
+  if (body !== null) opt.body = JSON.stringify(body);
+  const res = await fetch(path, opt);
+  const txt = await res.text();
+  let data;
+  try { data = JSON.parse(txt); } catch { data = { raw: txt }; }
+  if (!res.ok) throw new Error(data.error || ('Request failed (' + res.status + ')'));
+  return data;
+};
 
-async function loadSettings(){
-  const s = await api('/v1/settings');
-  document.getElementById('hdr-prov').textContent = 'provider: '+s.primary_provider;
-  document.getElementById('hdr-rung').textContent = 'Rung '+s.default_rung;
-  document.getElementById('s-model').value = s.default_model || 'kolibry-pack5';
-  document.getElementById('s-fallbacks').value = (s.fallback_providers||[]).join(', ');
-  document.getElementById('s-denied').value = (s.denied_programs||[]).join(', ');
-  document.getElementById('s-allowed').value = (s.allowed_programs||[]).join(', ');
-  document.getElementById('home-out').textContent = `home: ${s.home_dir || '(ephemeral memory-off)'}\nworkspace: ${s.workspace_root}`;
-  pickRung(s.default_rung ?? 1);
-  const sel = document.getElementById('s-provider');
-  if(sel.options.length && Array.from(sel.options).some(o=>o.value===s.primary_provider)){
-    sel.value = s.primary_provider;
+const esc = s => String(s||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const toast = m => {
+  const el = document.getElementById('toast');
+  el.textContent = m;
+  el.style.display = 'block';
+  clearTimeout(window.__t);
+  window.__t = setTimeout(() => el.style.display='none', 2800);
+};
+
+function renderMd(raw) {
+  let src = String(raw || '').replace(/\r\n/g, '\n');
+  const codeBlocks = [];
+  src = src.replace(/```([\w-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+    const idx = codeBlocks.length;
+    codeBlocks.push('<pre><code>' + esc(code.trimEnd()) + '</code></pre>');
+    return '\x00CB' + idx + '\x00';
+  });
+  const lines = src.split('\n');
+  let html = '', inUl = false;
+  for (let line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('\x00CB')) {
+      if (inUl) { html += '</ul>'; inUl = false; }
+      const idx = parseInt(trimmed.replace(/\x00CB|\x00/g, ''), 10);
+      html += (codeBlocks[idx] || '');
+      continue;
+    }
+    if (/^[-*•]\s+/.test(trimmed) || /^\d+\.\s+/.test(trimmed)) {
+      if (!inUl) { html += '<ul>'; inUl = true; }
+      const item = trimmed.replace(/^([-*•]|\d+\.)\s+/, '');
+      html += '<li>' + inlineMd(item) + '</li>';
+      continue;
+    }
+    if (inUl) { html += '</ul>'; inUl = false; }
+    if (!trimmed) { continue; }
+    if (trimmed.startsWith('> ')) {
+      html += '<blockquote>' + inlineMd(trimmed.slice(2)) + '</blockquote>';
+    } else if (/^#{1,3}\s+/.test(trimmed)) {
+      html += '<p><strong>' + inlineMd(trimmed.replace(/^#{1,3}\s+/, '')) + '</strong></p>';
+    } else {
+      html += '<p>' + inlineMd(trimmed) + '</p>';
+    }
   }
-  populateSnippets(s.workspace_root);
+  if (inUl) html += '</ul>';
+  return html || '<p></p>';
 }
 
-function pickRung(r){
-  PICKED_RUNG = Number(r);
-  document.querySelectorAll('.rung-btn').forEach(b=>b.classList.toggle('active', Number(b.dataset.rung)===PICKED_RUNG));
+function inlineMd(s) {
+  let out = esc(s);
+  out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
+  out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+  return out;
 }
 
-async function saveSettings(){
-  const split = v => v.split(',').map(s=>s.trim()).filter(Boolean);
-  const res = await api('/v1/settings', {
-    primary_provider: document.getElementById('s-provider').value,
-    default_model: document.getElementById('s-model').value,
-    default_rung: PICKED_RUNG,
-    fallback_providers: split(document.getElementById('s-fallbacks').value),
-    denied_programs: split(document.getElementById('s-denied').value),
-    allowed_programs: split(document.getElementById('s-allowed').value)
-  });
-  if(res.error){ toast('Error: '+res.error.message); return; }
-  toast('Settings saved & SPHIST/1 sealed');
-  await loadSettings();
-  await loadHealth();
+function applyTheme(id, persist=true) {
+  const found = THEMES.find(t => t.id === id) ? id : 'midnight-honey';
+  document.documentElement.setAttribute('data-theme', found);
+  localStorage.setItem('aristotele_theme', found);
+  renderThemeDots(found);
+  renderThemeGallery(found);
+  if (persist) {
+    api('/v1/settings', 'POST', { theme: found }).catch(() => {});
+  }
 }
 
-async function setProvider(id, model){
-  const res = await api('/v1/settings', {primary_provider: id, default_model: model, default_rung: id==='kolibry' ? PICKED_RUNG : Math.max(PICKED_RUNG, 3)});
-  if(res.error){ toast('Error: '+res.error.message); return; }
-  toast('Switched provider -> '+id);
-  await loadSettings();
-  await loadHealth();
+function renderThemeDots(activeId) {
+  const el = document.getElementById('top-theme-dots');
+  el.innerHTML = THEMES.map(t =>
+    `<button class="dot ${t.id===activeId?'active':''}" style="background:${t.colors[2]}" title="${esc(t.name)}" onclick="applyTheme('${t.id}')"></button>`
+  ).join('');
 }
 
-async function loadProviders(){
-  const res = await api('/v1/providers');
-  const list = res.providers || [];
-  document.getElementById('nav-prov-cnt').textContent = String(list.length);
-  const sel = document.getElementById('s-provider');
-  const prev = sel.value;
-  sel.innerHTML = list.map(p=>`<option value="${esc(p.id)}">${esc(p.id)} (${esc(p.dialect)})</option>`).join('');
-  if(prev) sel.value = prev;
-  document.getElementById('providers-grid').innerHTML = list.map(p=>`
-    <div class="card">
-      <h3><span>${esc(p.id)}</span><span class="badge ${p.available?'teal':''}">${p.available?'READY':'idle'}</span></h3>
-      <div class="muted">${esc(p.name)}</div>
-      <div class="muted" style="margin:6px 0;font-family:var(--mono);font-size:11.5px">model: ${esc(p.default_model)}<br>${esc(p.detail)}</div>
-      <button class="btn primary" onclick="setProvider('${esc(p.id)}','${esc(p.default_model)}')">Set Active</button>
-    </div>
-  `).join('');
-}
-
-async function loadEcosystem(){
-  const res = await api('/v1/ecosystem');
-  const items = res.ecosystem || [];
-  document.getElementById('eco-grid').innerHTML = items.map(e=>`
-    <div class="card">
-      <h3><span>${esc(e.name)}</span><span class="badge ${(e.in_process||e.binary)?'teal':''}">${e.binary?'installed':(e.in_process?'in-process':'catalog')}</span></h3>
-      <p class="muted">${esc(e.role)}</p>
-      <pre class="code">${esc(e.mcp_hint)}</pre>
-    </div>
-  `).join('');
-}
-
-async function loadConnectors(){
-  const res = await api('/v1/connectors');
-  const items = res.connectors || [];
-  document.getElementById('nav-conn-cnt').textContent = String(items.length);
-  document.getElementById('connectors-grid').innerHTML = items.map(c=>`
-    <div class="card">
-      <h3>
-        <span>${esc(c.name)}</span>
-        <label class="switch"><input type="checkbox" ${c.enabled?'checked':''} onchange="toggleConnector('${esc(c.id)}', this.checked)"><span class="slider"></span></label>
-      </h3>
-      <div class="row" style="margin-bottom:6px">
-        <span class="badge gold">${esc(c.kind)}</span>
-        <span class="badge">Rung ${c.required_rung}</span>
-        <span class="badge ${c.detected?'teal':''}">${c.detected?'detected':'standby'}</span>
+function renderThemeGallery(activeId) {
+  const el = document.getElementById('theme-gallery');
+  if (!el) return;
+  el.innerHTML = THEMES.map(t => `
+    <button class="theme-card ${t.id===activeId?'active':''}" onclick="applyTheme('${t.id}')">
+      <div class="theme-preview" style="background:${t.colors[0]};border-color:${t.colors[2]}">
+        <span class="swatch" style="background:${t.colors[0]};border:1px solid #888"></span>
+        <span class="swatch" style="background:${t.colors[1]};border:1px solid #888"></span>
+        <span class="swatch" style="background:${t.colors[2]}"></span>
       </div>
-      <div class="muted" style="font-family:var(--mono);font-size:11.5px;margin-bottom:8px">${esc(c.target)} ${esc((c.args||[]).join(' '))}<br>${esc(c.status_detail)}</div>
-      <div class="muted" style="margin-bottom:10px">${esc(c.notes)}</div>
-      <div class="row">
-        <button class="btn" onclick="testConnector('${esc(c.id)}')">Test</button>
-        <button class="btn danger" onclick="deleteConnector('${esc(c.id)}')">Remove</button>
-      </div>
-    </div>
+      <strong>${esc(t.name)}</strong>
+      <div class="muted">${esc(t.desc)}</div>
+    </button>
   `).join('');
 }
 
-async function toggleConnector(id, enabled){
-  await api('/v1/connectors/toggle', {id, enabled});
-  toast(`${id} ${enabled?'enabled':'disabled'}`);
-  loadConnectors();
+function toggleDevMode() {
+  setDevMode(!S.devMode, true);
 }
-async function testConnector(id){
-  toast('Testing '+id+'...');
-  const res = await api('/v1/connectors/test', {id});
-  toast(`${res.ok?'OK':'FAIL'} (${res.latency_ms} ms): ${res.message}`);
+function onDevSwitch(v) {
+  setDevMode(!!v, true);
 }
-async function saveConnector(){
-  const id=document.getElementById('c-id').value.trim();
-  const target=document.getElementById('c-target').value.trim();
-  if(!id||!target){toast('ID and Target required');return;}
-  const res = await api('/v1/connectors', {
-    id,
-    name: document.getElementById('c-name').value.trim() || id,
-    kind: document.getElementById('c-kind').value,
-    enabled: true,
-    target,
-    args: document.getElementById('c-args').value.split(/\s+/).filter(Boolean),
-    required_rung: Number(document.getElementById('c-rung').value)||2,
-    notes: document.getElementById('c-notes').value.trim()
-  });
-  if(res.error){toast(res.error.message);return;}
-  toast('Saved connector '+id);
-  loadConnectors();
-}
-async function deleteConnector(id){
-  await api('/v1/connectors/delete', {id});
-  toast('Removed connector '+id);
-  loadConnectors();
+function setDevMode(on, persist=false) {
+  S.devMode = !!on;
+  document.body.classList.toggle('dev-on', S.devMode);
+  document.getElementById('dev-toggle-btn').textContent = 'Dev Mode: ' + (S.devMode ? 'On' : 'Off');
+  const sw = document.getElementById('set-devmode');
+  if (sw) sw.checked = S.devMode;
+  if (persist) {
+    api('/v1/settings', 'POST', { developer_mode: S.devMode }).then(() => {
+      if (S.devMode) { loadTools(); loadEcosystem(); loadAudit(); }
+    }).catch(() => {});
+  }
 }
 
-async function loadMemory(){
-  const res = await api('/v1/memory');
-  MEM_DOCS = res.docs || {};
-  if(res.content && !MEM_DOCS['MEMORY.md']) MEM_DOCS['MEMORY.md'] = res.content;
-  document.getElementById('skill-cnt').textContent = String((res.skills||[]).length);
-  selectDoc(CUR_DOC);
-}
-function selectDoc(name){
-  CUR_DOC = name;
-  document.getElementById('mem-editor').value = MEM_DOCS[name] || '(home directory not initialized — run `aristotele setup` or pass --home)';
-}
-async function saveMemoryDoc(){
-  const res = await api('/v1/memory', {doc: CUR_DOC, content: document.getElementById('mem-editor').value});
-  if(res.error){toast(res.error.message);return;}
-  toast('Saved '+CUR_DOC);
-  await loadMemory();
-}
-async function searchMemory(){
-  const q=document.getElementById('mem-search-q').value.trim();
-  if(!q)return;
-  const res = await api('/v1/tools/call', {name:'memory_search', arguments:{query:q}});
-  document.getElementById('mem-search-out').textContent = res.output || JSON.stringify(res);
+function toggleSidebar() {
+  document.getElementById('sidebar').classList.toggle('open');
 }
 
-async function loadTools(){
-  const res = await api('/v1/tools');
-  const tools = res.tools || [];
-  document.getElementById('tool-select').innerHTML = tools.map(t=>`<option value="${esc(t.name)}">${esc(t.name)} [${esc(t.required_rung)}]</option>`).join('');
-}
-async function runTool(){
-  const name=document.getElementById('tool-select').value;
-  let args={};
-  try{args=JSON.parse(document.getElementById('tool-args').value||'{}');}catch(e){toast('Invalid tool JSON');return;}
-  const res = await api('/v1/tools/call', {name, arguments:args});
-  document.getElementById('tool-out').textContent = `[${res.allowed?'ALLOWED':'REFUSED'} | witness=${res.witness_seal}]\n${res.output}`;
-  loadHealth();
-}
-async function loadEngrams(){
-  const res = await api('/v1/engram');
-  document.getElementById('eng-cnt').textContent = String(res.count||0);
-  document.getElementById('nav-eng-cnt').textContent = String(res.count||0);
-  document.getElementById('engram-out').textContent = JSON.stringify(res.entries||[], null, 2);
+function showView(id) {
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === id));
+  document.getElementById('view-' + id).classList.add('active');
+  document.getElementById('sidebar').classList.remove('open');
+  if (id === 'memory') loadMemoryHub();
+  if (id === 'models') loadProviders();
+  if (id === 'apps') loadAppsTab();
+  if (id === 'settings') loadSettingsView();
 }
 
-function renderChat(){
-  const log = document.getElementById('chat-log');
-  if(!CHAT_HIST.length){
-    log.innerHTML = '<div class="msg bot">Ready. All responses are sealed in <code>SPHIST/1</code> with a 64-byte <code>0x62</code> witness.</div>';
+function showMemTab(name, btn) {
+  document.querySelectorAll('#view-memory .subtab').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  document.querySelectorAll('#view-memory .subpanel').forEach(p => p.classList.remove('active'));
+  document.getElementById('mem-' + name).classList.add('active');
+}
+
+function renderHeaderState() {
+  const s = S.settings || {};
+  const prov = s.primary_provider || 'kolibry';
+  const model = s.default_model || 'kolibry-pack5';
+  const pill = document.getElementById('top-model-pill');
+  if (prov === 'kolibry') {
+    pill.textContent = 'Offline Mode (Private)';
+    pill.className = 'pill accent';
+  } else {
+    pill.textContent = prov + ' · ' + model;
+    pill.className = 'pill good';
+  }
+  const titleEl = document.getElementById('top-chat-title');
+  titleEl.textContent = S.activeSession ? S.activeSession.title : 'New chat';
+  const pstats = s.palace_stats || {};
+  document.getElementById('nav-mem-cnt').textContent = (pstats.drawers || 0) + (pstats.active_facts || 0);
+}
+
+// --- HERMES-STYLE MULTI-SESSION CHAT ---
+async function loadSessions() {
+  const d = await api('/v1/sessions');
+  S.sessions = d.sessions || [];
+  document.getElementById('nav-sess-cnt').textContent = S.sessions.length;
+  renderSessionList();
+  const savedSid = localStorage.getItem('aristotele_sid');
+  const pick = S.sessions.find(x => x.id === savedSid) || S.sessions[0];
+  if (pick) {
+    await selectSession(pick.id);
+  } else {
+    S.activeSession = null;
+    renderChatMessages();
+    renderHeaderState();
+  }
+}
+
+function renderSessionList() {
+  const q = (document.getElementById('chat-filter').value || '').toLowerCase();
+  const list = document.getElementById('chat-list');
+  const items = S.sessions.filter(s => !q || (s.title||'').toLowerCase().includes(q));
+  if (!items.length) {
+    list.innerHTML = '<div class="muted" style="padding:10px;font-size:13px">No conversations yet. Say hello to start!</div>';
     return;
   }
-  log.innerHTML = CHAT_HIST.map((m,idx)=>`
-    <div class="msg ${m.role}">
-      <div>${esc(m.text)}</div>
-      ${m.meta ? `<div class="msg-meta"><span>${esc(m.meta)}</span>${m.prompt?`<button class="chip" onclick="promoteIdx(${idx})">Promote to Engram</button>`:''}</div>` : ''}
+  const activeId = S.activeSession ? S.activeSession.id : '';
+  list.innerHTML = items.map(s => `
+    <div class="sess-item ${s.id===activeId?'active':''}" onclick="selectSession('${esc(s.id)}')">
+      <span class="sess-title">${s.pinned ? '* ' : ''}${esc(s.title)}</span>
+      <span class="sess-act" onclick="event.stopPropagation()">
+        <button class="icon-btn" title="${s.pinned?'Unpin':'Pin'}" onclick="pinSession('${esc(s.id)}', ${!s.pinned})">${s.pinned?'Unpin':'Pin'}</button>
+        <button class="icon-btn" title="Rename" onclick="renameSession('${esc(s.id)}','${esc(s.title)}')">Edit</button>
+        <button class="icon-btn" title="Delete" onclick="deleteSession('${esc(s.id)}')">Del</button>
+      </span>
     </div>
   `).join('');
-  log.scrollTop = log.scrollHeight;
-}
-function quickPrompt(txt){document.getElementById('chat-input').value = txt; sendChat();}
-async function sendChat(){
-  const inp = document.getElementById('chat-input');
-  const prompt = inp.value.trim();
-  if(!prompt) return;
-  inp.value = '';
-  CHAT_HIST.push({role:'user', text:prompt});
-  renderChat();
-  const r = await api('/v1/chat/completions', {model:'aristotele-beehive', messages:[{role:'user', content:prompt}]});
-  const reply = (r.choices&&r.choices[0]&&r.choices[0].message) ? r.choices[0].message.content : JSON.stringify(r);
-  const a = r.aristotele || {};
-  const meta = `band=${a.winning_band||'-'} | engram_hit=${Boolean(a.engram_hit)} | ${a.latency_us||0}us | witness=${(a.witness_seal||'').slice(0,16)}...`;
-  CHAT_HIST.push({role:'bot', text:reply, meta, prompt, reply});
-  renderChat();
-  loadHealth();
-  loadEngrams();
-}
-async function promoteIdx(idx){
-  const item = CHAT_HIST[idx];
-  if(!item) return;
-  await api('/v1/engram', {prompt:item.prompt, response:item.reply, skill:'studio-promoted'});
-  toast('Promoted into O(1) Engram cache');
-  loadEngrams();
-  loadHealth();
 }
 
-document.getElementById('chat-input').addEventListener('keydown', e=>{
-  if((e.metaKey||e.ctrlKey) && e.key==='Enter') sendChat();
+async function createNewChat() {
+  const d = await api('/v1/sessions', 'POST', {});
+  S.sessions = d.sessions || [];
+  S.activeSession = d.session;
+  localStorage.setItem('aristotele_sid', S.activeSession.id);
+  document.getElementById('nav-sess-cnt').textContent = S.sessions.length;
+  renderSessionList();
+  renderChatMessages();
+  renderHeaderState();
+  showView('chat');
+  document.getElementById('chat-input').focus();
+}
+
+async function selectSession(id) {
+  const d = await api('/v1/sessions/get', 'POST', { id });
+  S.activeSession = d.session;
+  localStorage.setItem('aristotele_sid', id);
+  renderSessionList();
+  renderChatMessages();
+  renderHeaderState();
+}
+
+async function promptRenameCurrent() {
+  if (!S.activeSession) return;
+  await renameSession(S.activeSession.id, S.activeSession.title);
+}
+async function renameSession(id, cur) {
+  const next = prompt('Rename conversation:', cur);
+  if (!next || !next.trim()) return;
+  const d = await api('/v1/sessions/rename', 'POST', { id, title: next.trim() });
+  S.sessions = d.sessions || [];
+  if (S.activeSession && S.activeSession.id === id) S.activeSession = d.session;
+  renderSessionList();
+  renderHeaderState();
+}
+async function pinSession(id, pinned) {
+  const d = await api('/v1/sessions/pin', 'POST', { id, pinned });
+  S.sessions = d.sessions || [];
+  renderSessionList();
+}
+async function deleteSession(id) {
+  const d = await api('/v1/sessions/delete', 'POST', { id });
+  S.sessions = d.sessions || [];
+  document.getElementById('nav-sess-cnt').textContent = S.sessions.length;
+  if (S.activeSession && S.activeSession.id === id) {
+    S.activeSession = null;
+    if (S.sessions.length) await selectSession(S.sessions[0].id);
+  }
+  renderSessionList();
+  renderChatMessages();
+  renderHeaderState();
+}
+
+function renderChatMessages() {
+  const box = document.getElementById('chat-scroll');
+  const msgs = S.activeSession && S.activeSession.messages ? S.activeSession.messages : [];
+  if (!msgs.length) {
+    const uname = (S.settings && S.settings.honcho_user_name) ? (', ' + S.settings.honcho_user_name) : '';
+    const offline = !S.settings || (S.settings.primary_provider || 'kolibry') === 'kolibry';
+    box.innerHTML = `
+      <div class="welcome-box">
+        <h1>Hello${esc(uname)}</h1>
+        <p>Your private personal AI workspace with built-in <strong>Honcho</strong> &amp; <strong>MemPalace</strong> memory.</p>
+        ${offline ? `
+        <div class="offline-cta">
+          <div>
+            <strong>Offline Mode Active</strong>
+            <div class="muted">Private &amp; instant for memory &amp; notes. Connect Ollama or an API key for full AI chat.</div>
+          </div>
+          <div class="row">
+            <button class="btn primary sm" onclick="quickAutoDetect()">Auto-Detect Local AI</button>
+            <button class="btn sm" onclick="showView('models')">AI Models</button>
+          </div>
+        </div>` : ''}
+        <div class="starter-grid">
+          <button class="starter-card" onclick="useStarter('Hello! My name is ')"><strong>Introduce yourself</strong><span>Let Honcho learn your name &amp; style</span></button>
+          <button class="starter-card" onclick="useStarter('Remember that I prefer concise, friendly answers')"><strong>Save a preference</strong><span>Automatically files into MemPalace</span></button>
+          <button class="starter-card" onclick="sendText('What do you remember about me?')"><strong>Recall your profile</strong><span>See what Honcho &amp; MemPalace know</span></button>
+          <button class="starter-card" onclick="sendText('What can you do?')"><strong>Quick tour</strong><span>Explore chat, memory &amp; AI models</span></button>
+        </div>
+      </div>`;
+    return;
+  }
+
+  box.innerHTML = msgs.map((m, idx) => {
+    const isBot = m.role === 'assistant';
+    const prevUser = idx > 0 ? msgs[idx-1].content : '';
+    const detailId = 'meta-' + esc(m.id || String(idx));
+    return `
+      <div class="msg-wrap ${isBot?'assistant':'user'}">
+        <div class="bubble">${renderMd(m.content)}</div>
+        ${isBot ? `
+        <div class="msg-actions">
+          ${m.memory_saved ? `<span class="pill good">Remembered: ${esc(m.memory_saved)}</span>` : ''}
+          <button class="tiny-btn" onclick="copyTextIdx(${idx})">Copy</button>
+          <button class="tiny-btn" onclick="saveMsgToPalace(${idx})">Save to Palace</button>
+          <button class="tiny-btn" onclick="pinEngramIdx(${idx})">Pin Instant Answer</button>
+          <button class="tiny-btn" onclick="document.getElementById('${detailId}').classList.toggle('show')">Details</button>
+        </div>
+        <div id="${detailId}" class="dev-meta">provider=${esc(m.provider)} | band=${esc(m.band)} | ${m.latency_us||0}us | witness=${esc((m.witness_hex||'').slice(0,16))}</div>
+        ` : ''}
+      </div>`;
+  }).join('');
+  box.scrollTop = box.scrollHeight;
+}
+
+function useStarter(prefix) {
+  const inp = document.getElementById('chat-input');
+  inp.value = prefix;
+  inp.focus();
+}
+async function sendText(txt) {
+  document.getElementById('chat-input').value = txt;
+  await sendChat();
+}
+
+async function sendChat() {
+  const inp = document.getElementById('chat-input');
+  const text = inp.value.trim();
+  if (!text) return;
+  inp.value = '';
+  if (!S.activeSession) {
+    const created = await api('/v1/sessions', 'POST', {});
+    S.activeSession = created.session;
+    S.sessions = created.sessions || [];
+  }
+  S.activeSession.messages.push({ id:'pending-u', role:'user', content:text });
+  S.activeSession.messages.push({ id:'pending-a', role:'assistant', content:'Thinking...' });
+  renderChatMessages();
+  try {
+    const d = await api('/v1/sessions/chat', 'POST', { session_id: S.activeSession.id, message: text });
+    S.activeSession = d.session;
+    S.sessions = d.sessions || S.sessions;
+    localStorage.setItem('aristotele_sid', S.activeSession.id);
+    if (d.honcho) {
+      S.honcho = d.honcho;
+      S.settings.honcho_user_name = d.honcho.user_name || '';
+    }
+    if (d.palace_stats) S.settings.palace_stats = d.palace_stats;
+    document.getElementById('nav-sess-cnt').textContent = S.sessions.length;
+    renderSessionList();
+    renderChatMessages();
+    renderHeaderState();
+    if (d.memory_saved) toast('Remembered: ' + d.memory_saved);
+  } catch (e) {
+    toast(e.message);
+    if (S.activeSession && S.activeSession.messages.length >= 2) {
+      S.activeSession.messages.pop();
+    }
+    renderChatMessages();
+  }
+}
+
+function copyTextIdx(idx) {
+  const m = S.activeSession && S.activeSession.messages[idx];
+  if (m && navigator.clipboard) {
+    navigator.clipboard.writeText(m.content);
+    toast('Copied to clipboard');
+  }
+}
+async function saveMsgToPalace(idx) {
+  const m = S.activeSession && S.activeSession.messages[idx];
+  if (!m) return;
+  await api('/v1/palace/drawer', 'POST', {
+    wing: 'knowledge', room: 'saved-chats',
+    title: S.activeSession ? S.activeSession.title : 'Saved Reply',
+    content: m.content, tags: ['chat'], importance: 4
+  });
+  toast('Saved reply to Memory Palace');
+}
+async function pinEngramIdx(idx) {
+  const m = S.activeSession && S.activeSession.messages[idx];
+  const prev = idx > 0 ? S.activeSession.messages[idx-1] : null;
+  if (!m || !prev) return;
+  await api('/v1/engram', 'POST', { prompt: prev.content, response: m.content, skill: 'pinned-chat' });
+  toast('Pinned as O(1) Instant Answer');
+}
+
+// --- MEMORY HUB (HONCHO + MEMPALACE + NOTES + ENGRAMS) ---
+async function loadMemoryHub() {
+  await Promise.all([loadHoncho(), loadPalace(), loadNotesDocs(), loadEngrams()]);
+}
+async function loadHoncho() {
+  const h = await api('/v1/honcho');
+  S.honcho = h;
+  document.getElementById('h-name').value = h.user_name || '';
+  document.getElementById('h-aname').value = h.assistant_name || 'Aristotele';
+  document.getElementById('h-style').value = h.communication_style || 'warm, clear & helpful';
+  document.getElementById('h-autolearn').checked = h.auto_learn !== false;
+  document.getElementById('h-summary').value = h.dialectic_summary || '';
+  const cards = h.peer_cards || [];
+  document.getElementById('h-card-cnt').textContent = cards.length + ' cards';
+  const box = document.getElementById('honcho-cards');
+  box.innerHTML = cards.length ? cards.map(c => `
+    <div class="card" style="padding:12px;background:var(--bg)">
+      <div class="row" style="justify-content:space-between;margin-bottom:4px">
+        <span class="pill ${c.pinned?'accent':''}">${esc(c.category)}${c.pinned?' · Pinned':''}</span>
+        <div class="row">
+          <button class="btn sm" onclick="pinHonchoCard('${esc(c.id)}', ${!c.pinned})">${c.pinned?'Unpin':'Pin'}</button>
+          <button class="btn sm danger" onclick="delHonchoCard('${esc(c.id)}')">Delete</button>
+        </div>
+      </div>
+      <div>${esc(c.summary)}</div>
+    </div>
+  `).join('') : '<div class="muted">No observations yet. Chat naturally or add a card above!</div>';
+}
+async function saveHonchoProfile() {
+  await api('/v1/honcho', 'POST', {
+    user_name: document.getElementById('h-name').value,
+    assistant_name: document.getElementById('h-aname').value,
+    communication_style: document.getElementById('h-style').value,
+    auto_learn: document.getElementById('h-autolearn').checked,
+    dialectic_summary: document.getElementById('h-summary').value
+  });
+  S.settings.honcho_user_name = document.getElementById('h-name').value;
+  toast('Saved Honcho profile');
+  loadHoncho();
+}
+async function addHonchoCard() {
+  const sum = document.getElementById('hc-text').value.trim();
+  if (!sum) return;
+  await api('/v1/honcho/card', 'POST', { category: document.getElementById('hc-cat').value, summary: sum, pinned: false });
+  document.getElementById('hc-text').value = '';
+  toast('Added Honcho note');
+  loadHoncho();
+}
+async function pinHonchoCard(id, pinned) { await api('/v1/honcho/card/pin', 'POST', { id, pinned }); loadHoncho(); }
+async function delHonchoCard(id) { await api('/v1/honcho/card/delete', 'POST', { id }); loadHoncho(); }
+
+async function loadPalace() {
+  const p = await api('/v1/palace');
+  S.palace = p;
+  renderPalace(p);
+}
+function renderPalace(p) {
+  const wings = p.wings || ['personal'];
+  document.getElementById('palace-wings').innerHTML = ['all', ...wings].map(w =>
+    `<button class="btn sm ${S.activeWing===w?'primary':''}" onclick="selectWing('${esc(w)}')">${esc(w==='all'?'All Wings':w)}</button>`
+  ).join('');
+  document.getElementById('p-wing').innerHTML = wings.map(w => `<option value="${esc(w)}">${esc(w)}</option>`).join('');
+  renderDrawers(p.drawers || []);
+  renderKg(p.kg_triples || []);
+  renderTunnels(p.tunnels || []);
+  renderDiary(p.diary || []);
+}
+function selectWing(w) { S.activeWing = w; renderPalace(S.palace || {}); searchPalace(); }
+function renderDrawers(list) {
+  const filtered = (S.activeWing === 'all') ? list : list.filter(d => d.wing === S.activeWing);
+  document.getElementById('p-drawer-cnt').textContent = filtered.length;
+  document.getElementById('palace-drawers').innerHTML = filtered.length ? filtered.map(d => `
+    <div class="card" style="background:var(--bg)">
+      <div class="row" style="justify-content:space-between;margin-bottom:6px">
+        <span class="pill accent">${esc(d.wing)} / ${esc(d.room)}</span>
+        <span class="muted">${'*'.repeat(d.importance||3)}</span>
+      </div>
+      <strong>${esc(d.title)}</strong>
+      <p class="muted" style="margin:6px 0 8px;white-space:pre-wrap">${esc(d.content)}</p>
+      <div class="row" style="justify-content:space-between">
+        <div class="row">${(d.tags||[]).map(t=>`<span class="pill">${esc(t)}</span>`).join('')}</div>
+        <button class="btn sm danger" onclick="delPalaceDrawer('${esc(d.id)}')">Remove</button>
+      </div>
+    </div>
+  `).join('') : '<div class="muted">No memory drawers match right now.</div>';
+}
+function renderKg(list) {
+  document.getElementById('kg-cnt').textContent = list.length;
+  document.getElementById('kg-list').innerHTML = list.length ? list.map(k => `
+    <div class="row" style="justify-content:space-between;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg)">
+      <div><strong>${esc(k.subject)}</strong> <span class="muted">${esc(k.predicate)}</span> <strong>${esc(k.object)}</strong></div>
+      <div class="row">
+        <span class="pill ${k.active?'good':''}">${k.active?'Active':'Outdated'}</span>
+        ${k.active ? `<button class="btn sm" onclick="invalidateKg('${esc(k.id)}')">Mark Outdated</button>` : ''}
+      </div>
+    </div>
+  `).join('') : '<div class="muted">No facts recorded yet.</div>';
+}
+function renderTunnels(list) {
+  document.getElementById('palace-tunnels').innerHTML = list.length ? list.map(t =>
+    `<span class="pill accent">${esc(t.from_wing)}/${esc(t.from_room)} -&gt; ${esc(t.to_wing)}/${esc(t.to_room)} ${t.label?'('+esc(t.label)+')':''}</span>`
+  ).join('') : '<span class="muted">No cross-wing tunnels yet.</span>';
+}
+function renderDiary(list) {
+  const rev = [...list].reverse();
+  document.getElementById('diary-list').innerHTML = rev.length ? rev.map(d => `
+    <div class="card" style="padding:10px;background:var(--bg)">
+      <span class="pill">${esc(d.topic)}</span>
+      <div style="margin-top:5px">${esc(d.entry)}</div>
+    </div>
+  `).join('') : '<div class="muted">No diary entries yet.</div>';
+}
+async function searchPalace() {
+  const q = document.getElementById('p-search').value;
+  const r = await api('/v1/palace/search', 'POST', { query: q, wing: S.activeWing });
+  renderDrawers(r.drawers || []);
+  renderKg(r.kg_triples || []);
+}
+async function addPalaceWing() {
+  const w = document.getElementById('p-new-wing').value.trim();
+  if (!w) return;
+  S.palace = await api('/v1/palace/wing', 'POST', { wing: w });
+  document.getElementById('p-new-wing').value = '';
+  renderPalace(S.palace);
+  toast('Added wing: ' + w);
+}
+async function addPalaceDrawer() {
+  const content = document.getElementById('p-content').value.trim();
+  if (!content) return toast('Enter a memory note first');
+  const tags = document.getElementById('p-tags').value.split(',').map(x=>x.trim()).filter(Boolean);
+  const res = await api('/v1/palace/drawer', 'POST', {
+    wing: document.getElementById('p-wing').value,
+    room: document.getElementById('p-room').value || 'general',
+    title: document.getElementById('p-title').value,
+    content, tags,
+    importance: Number(document.getElementById('p-imp').value || 4)
+  });
+  S.palace = res.palace;
+  document.getElementById('p-title').value = '';
+  document.getElementById('p-content').value = '';
+  renderPalace(S.palace);
+  toast('Saved memory drawer');
+}
+async function delPalaceDrawer(id) {
+  S.palace = await api('/v1/palace/drawer/delete', 'POST', { id });
+  renderPalace(S.palace);
+}
+async function addKgTriple() {
+  const subject = document.getElementById('kg-s').value.trim();
+  const predicate = document.getElementById('kg-p').value.trim();
+  const object = document.getElementById('kg-o').value.trim();
+  if (!subject || !predicate || !object) return toast('Fill subject, relation, and object');
+  const res = await api('/v1/palace/kg', 'POST', { subject, predicate, object });
+  S.palace = res.palace;
+  document.getElementById('kg-s').value=''; document.getElementById('kg-p').value=''; document.getElementById('kg-o').value='';
+  renderPalace(S.palace);
+}
+async function invalidateKg(id) {
+  S.palace = await api('/v1/palace/kg/invalidate', 'POST', { id });
+  renderPalace(S.palace);
+}
+async function addPalaceTunnel() {
+  const res = await api('/v1/palace/tunnel', 'POST', {
+    from_wing: document.getElementById('tun-fw').value,
+    from_room: document.getElementById('tun-fr').value || 'general',
+    to_wing: document.getElementById('tun-tw').value,
+    to_room: document.getElementById('tun-tr').value || 'general',
+    label: document.getElementById('tun-lbl').value
+  });
+  S.palace = res.palace;
+  renderPalace(S.palace);
+}
+async function addDiaryEntry() {
+  const entry = document.getElementById('diary-entry').value.trim();
+  if (!entry) return;
+  const res = await api('/v1/palace/diary', 'POST', {
+    topic: document.getElementById('diary-topic').value || 'general',
+    entry
+  });
+  S.palace = res.palace;
+  document.getElementById('diary-entry').value = '';
+  renderPalace(S.palace);
+}
+
+let cachedDocs = {};
+async function loadNotesDocs() {
+  const d = await api('/v1/memory');
+  cachedDocs = d.docs || {};
+  selectDoc(S.currentDoc);
+}
+function selectDoc(name) {
+  S.currentDoc = name;
+  document.getElementById('mem-editor').value = cachedDocs[name] || '';
+}
+async function saveMemoryDoc() {
+  const content = document.getElementById('mem-editor').value;
+  await api('/v1/memory', 'POST', { doc: S.currentDoc, content });
+  cachedDocs[S.currentDoc] = content;
+  toast('Saved ' + S.currentDoc);
+}
+async function loadEngrams() {
+  const d = await api('/v1/engram');
+  const list = d.entries || [];
+  document.getElementById('engram-list').innerHTML = list.length ? list.map(e => `
+    <div class="card" style="background:var(--bg)">
+      <div class="row" style="justify-content:space-between;margin-bottom:4px">
+        <span class="pill accent">${esc(e.skill)}</span>
+        <span class="muted">${e.hits} recall(s)</span>
+      </div>
+      <strong>${esc(e.prompt)}</strong>
+      <p class="muted" style="margin:6px 0 0">${esc(e.response)}</p>
+    </div>
+  `).join('') : '<div class="muted">No pinned instant answers yet.</div>';
+}
+
+// --- AI MODELS ---
+async function quickAutoDetect() {
+  const r = await api('/v1/providers/auto-detect', 'POST', { activate: true });
+  S.settings = r.settings || S.settings;
+  renderHeaderState();
+  renderChatMessages();
+  if (r.activated) {
+    toast('Connected automatically to ' + r.activated);
+  } else {
+    toast('No running Ollama/LM Studio found — open AI Models to paste a cloud key');
+    showView('models');
+  }
+}
+async function autoDetectProviders() {
+  const r = await api('/v1/providers/auto-detect', 'POST', { activate: true });
+  S.settings = r.settings || S.settings;
+  renderHeaderState();
+  const box = document.getElementById('autodetect-banner');
+  box.style.display = 'block';
+  const found = r.detected || [];
+  box.innerHTML = found.length
+    ? `<strong>Detected Ready Providers:</strong> ${found.map(f=>`<span class="pill good">${esc(f.name)}</span>`).join(' ')} ${r.activated ? ' — Activated <strong>'+esc(r.activated)+'</strong>!' : ''}`
+    : `<strong>No local AI server detected yet.</strong> Start <strong>Ollama</strong> (port 11434) or paste a cloud API key in any Cloud card below.`;
+  await loadProviders();
+}
+async function loadProviders() {
+  const d = await api('/v1/providers');
+  const list = d.providers || [];
+  document.getElementById('nav-prov-cnt').textContent = list.length;
+  const active = (S.settings && S.settings.primary_provider) || 'kolibry';
+
+  const localList = list.filter(p => !p.requires_network || p.base_url.startsWith('http://'));
+  const cloudList = list.filter(p => p.base_url.startsWith('https://'));
+  const cliList = list.filter(p => p.dialect === 'cli-subscription');
+
+  const cardHtml = p => {
+    const isAct = p.id === active;
+    const isCloud = p.base_url.startsWith('https://');
+    return `
+      <div class="card" style="${isAct?'border-color:var(--accent)':''}">
+        <h3><span>${esc(p.name)}</span><span class="pill ${p.available?'good':''}">${p.available?'Ready':(p.has_saved_key?'Key Saved':'Not Set')}</span></h3>
+        <div class="muted" style="margin-bottom:8px">${esc(p.detail)}</div>
+        ${isCloud ? `
+          <input class="inp" type="password" id="pk-${esc(p.id)}" placeholder="${p.has_saved_key?'API key saved (paste to replace)':'Paste '+esc(p.api_key_env||'API Key')}">
+          <input class="inp" id="pm-${esc(p.id)}" value="${esc(p.default_model)}" style="margin-top:6px" placeholder="Model ID">
+          <div class="row" style="margin-top:10px">
+            <button class="btn primary sm" onclick="saveKeyProvider('${esc(p.id)}')">Save Key &amp; Connect</button>
+            <button class="btn sm" onclick="activateProvider('${esc(p.id)}','${esc(p.default_model)}')">Use</button>
+          </div>
+        ` : `
+          <div class="muted" style="font-size:12px;margin-bottom:10px">Model: <code>${esc(p.default_model)}</code></div>
+          <button class="btn ${isAct?'primary':''} sm" onclick="activateProvider('${esc(p.id)}','${esc(p.default_model)}')">${isAct?'Active':'Connect'}</button>
+        `}
+      </div>`;
+  };
+
+  document.getElementById('models-sections').innerHTML = `
+    <h2 style="font-size:1.1rem;margin:8px 0 10px">Local &amp; Private</h2>
+    <div class="grid" style="margin-bottom:20px">${localList.map(cardHtml).join('')}</div>
+    <h2 style="font-size:1.1rem;margin:8px 0 10px">Cloud AI (Key Stored Locally with 0600 Permissions)</h2>
+    <div class="grid" style="margin-bottom:20px">${cloudList.map(cardHtml).join('')}</div>
+    <h2 style="font-size:1.1rem;margin:8px 0 10px">CLI Subscription Bridges (No Per-Token API Billing)</h2>
+    <div class="grid">${cliList.map(cardHtml).join('')}</div>
+  `;
+}
+async function activateProvider(id, model) {
+  S.settings = await api('/v1/settings', 'POST', { primary_provider: id, default_model: model });
+  renderHeaderState();
+  await loadProviders();
+  toast('Switched AI to ' + id);
+}
+async function saveKeyProvider(id) {
+  const k = document.getElementById('pk-' + id).value.trim();
+  const m = document.getElementById('pm-' + id).value.trim();
+  if (!k) return toast('Paste your API key first');
+  const r = await api('/v1/providers/key', 'POST', { provider_id: id, api_key: k, model: m, activate: true });
+  S.settings = r.settings || S.settings;
+  renderHeaderState();
+  await loadProviders();
+  toast('Saved key and connected ' + id);
+}
+
+// --- APPS & TOOLS ---
+async function loadAppsTab() {
+  const origin = location.origin;
+  document.getElementById('snip-openai').textContent = `Base URL: ${origin}/v1\nModel: aristotele-beehive\nAPI Key: sovereign-local`;
+  document.getElementById('snip-anthropic').textContent = `ANTHROPIC_BASE_URL=${origin}\nANTHROPIC_API_KEY=sovereign-local`;
+  document.getElementById('snip-mcp').textContent = `stdio: aristotele mcp\nHTTP:  POST ${origin}/mcp`;
+  document.getElementById('snip-a2a').textContent = `Agent Card: ${origin}/.well-known/agent.json\nTask POST:  ${origin}/a2a`;
+
+  const d = await api('/v1/connectors');
+  const list = d.connectors || [];
+  document.getElementById('nav-conn-cnt').textContent = list.filter(c => c.enabled).length;
+  document.getElementById('connectors-grid').innerHTML = list.map(c => `
+    <div class="card">
+      <h3><span>${esc(c.name)}</span>
+        <label class="switch"><input type="checkbox" ${c.enabled?'checked':''} onchange="toggleConnector('${esc(c.id)}',this.checked)"><span class="slider"></span></label>
+      </h3>
+      <div class="row" style="margin-bottom:6px">
+        <span class="pill ${c.detected?'good':''}">${c.detected?'Installed / Ready':'Not Detected'}</span>
+        <span class="pill">${esc(c.kind)}</span>
+      </div>
+      <div class="muted">${esc(c.notes||'')}</div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn sm" onclick="testConnector('${esc(c.id)}')">Test</button>
+        <button class="btn sm danger" onclick="deleteConnector('${esc(c.id)}')">Remove</button>
+      </div>
+    </div>
+  `).join('');
+
+  if (S.devMode) {
+    loadTools();
+    loadEcosystem();
+  }
+}
+async function toggleConnector(id, enabled) {
+  await api('/v1/connectors/toggle', 'POST', { id, enabled });
+  toast((enabled?'Enabled ':'Disabled ') + id);
+  loadAppsTab();
+}
+async function testConnector(id) {
+  const r = await api('/v1/connectors/test', 'POST', { id });
+  toast((r.ok?'OK: ':'Not ready: ') + r.message);
+}
+async function deleteConnector(id) {
+  await api('/v1/connectors/delete', 'POST', { id });
+  loadAppsTab();
+}
+async function saveConnector() {
+  const id = document.getElementById('c-id').value.trim();
+  const target = document.getElementById('c-target').value.trim();
+  if (!id || !target) return toast('Provide ID and Target');
+  await api('/v1/connectors', 'POST', {
+    id, name: document.getElementById('c-name').value.trim() || id,
+    kind: document.getElementById('c-kind').value,
+    enabled: true, target,
+    args: document.getElementById('c-args').value.split(' ').filter(Boolean),
+    required_rung: Number(document.getElementById('c-rung').value || 2),
+    notes: document.getElementById('c-notes').value
+  });
+  toast('Saved connector ' + id);
+  loadAppsTab();
+}
+async function loadTools() {
+  const d = await api('/v1/tools');
+  document.getElementById('tool-select').innerHTML = (d.tools || []).map(t =>
+    `<option value="${esc(t.name)}">${esc(t.name)} (${esc(t.required_rung)})</option>`
+  ).join('');
+}
+async function runTool() {
+  let args = {};
+  try { args = JSON.parse(document.getElementById('tool-args').value || '{}'); } catch { return toast('Invalid JSON arguments'); }
+  const r = await api('/v1/tools/call', 'POST', { name: document.getElementById('tool-select').value, arguments: args });
+  document.getElementById('tool-out').textContent = (r.allowed ? '' : '[Blocked] ') + r.output;
+}
+async function loadEcosystem() {
+  const d = await api('/v1/ecosystem');
+  document.getElementById('eco-grid').innerHTML = (d.ecosystem || []).map(e => `
+    <div class="card">
+      <h3><span>${esc(e.name)}</span><span class="pill ${e.in_process||e.binary?'good':''}">${e.in_process?'Built-In':(e.binary?'Installed':'Catalog')}</span></h3>
+      <div class="muted">${esc(e.role)}</div>
+    </div>
+  `).join('');
+}
+
+// --- SETTINGS ---
+let selectedRung = 1;
+async function loadSettingsView() {
+  const s = await api('/v1/settings');
+  S.settings = s;
+  selectedRung = Number(s.default_rung ?? 1);
+  renderThemeGallery(s.theme || document.documentElement.getAttribute('data-theme'));
+  renderSafetyCards(selectedRung);
+  document.getElementById('set-prov').value = s.primary_provider || 'kolibry';
+  document.getElementById('set-model').value = s.default_model || 'kolibry-pack5';
+  document.getElementById('set-fbs').value = (s.fallback_providers || []).join(', ');
+  document.getElementById('set-deny').value = (s.denied_programs || []).join(', ');
+  document.getElementById('set-allow').value = (s.allowed_programs || []).join(', ');
+  document.getElementById('set-devmode').checked = S.devMode;
+  if (S.devMode) loadAudit();
+}
+function renderSafetyCards(active) {
+  document.getElementById('safety-cards').innerHTML = SAFETY_LEVELS.map(l => `
+    <button class="safety-card ${l.rung===active?'active':''}" onclick="pickSafety(${l.rung})">
+      <strong>${esc(l.title)} ${S.devMode?'(Rung '+l.rung+')':''}</strong>
+      <div class="muted">${esc(l.desc)}</div>
+    </button>
+  `).join('');
+}
+function pickSafety(r) {
+  selectedRung = r;
+  renderSafetyCards(r);
+  api('/v1/settings', 'POST', { default_rung: r }).then(s => {
+    S.settings = s;
+    renderHeaderState();
+    toast('Updated safety level');
+  });
+}
+async function saveSettings() {
+  const payload = {
+    primary_provider: document.getElementById('set-prov').value.trim(),
+    default_model: document.getElementById('set-model').value.trim(),
+    default_rung: selectedRung,
+    fallback_providers: document.getElementById('set-fbs').value.split(',').map(x=>x.trim()).filter(Boolean),
+    denied_programs: document.getElementById('set-deny').value.split(',').map(x=>x.trim()).filter(Boolean),
+    allowed_programs: document.getElementById('set-allow').value.split(',').map(x=>x.trim()).filter(Boolean)
+  };
+  S.settings = await api('/v1/settings', 'POST', payload);
+  renderHeaderState();
+  toast('Saved all settings');
+}
+async function loadAudit() {
+  const [h, sp] = await Promise.all([api('/health'), api('/v1/sphist')]);
+  document.getElementById('audit-out').textContent =
+    `Version: ${h.version} | Device: ${h.os}/${h.arch} (${h.cpu_isa})\n` +
+    `SPHIST/1: events=${sp.events}, committed=${sp.committed_ops}, refused=${sp.refused_ops}\n` +
+    `Audit Head: ${sp.audit_head}\nWorkspace: ${S.settings.workspace_root || ''}\nState Home: ${S.settings.home_dir || ''}`;
+}
+
+document.getElementById('chat-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); }
 });
 
-async function refreshAll(){
-  await loadProviders();
-  await loadSettings();
-  await loadHealth();
-  await loadEcosystem();
-  await loadConnectors();
-  await loadMemory();
-  await loadTools();
-  await loadEngrams();
-  renderChat();
-}
-refreshAll();
+(async function boot() {
+  const localTheme = localStorage.getItem('aristotele_theme') || 'midnight-honey';
+  applyTheme(localTheme, false);
+  try {
+    const [settings, conns] = await Promise.all([api('/v1/settings'), api('/v1/connectors')]);
+    S.settings = settings;
+    if (settings.theme && !localStorage.getItem('aristotele_theme')) applyTheme(settings.theme, false);
+    setDevMode(!!settings.developer_mode, false);
+    const cl = conns.connectors || [];
+    document.getElementById('nav-conn-cnt').textContent = cl.filter(c=>c.enabled).length;
+    await loadSessions();
+  } catch (e) {
+    toast('Starting local state: ' + e.message);
+  }
+})();
 </script>
 </body>
 </html>
-"##;
+"####;

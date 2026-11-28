@@ -3,12 +3,15 @@
 use crate::json::JsonValue;
 use crate::mcp::McpStdioClient;
 use crate::memory::{ConnectorConfig, MemoryStore, PolicyConfig, default_connectors};
+use crate::palace::{HonchoStore, MemPalace, build_unified_memory_context};
 use crate::providers::{
-    ProviderDialect, ProviderSpec, find_binary, query_with_fallback, tcp_probe_fast,
+    ProviderDialect, ProviderSpec, auto_detect_best_provider, detect_available_providers_with_keys,
+    find_binary, find_provider_preset, query_with_fallback_history, tcp_probe_fast,
 };
+use crate::sessions::{ChatMessage, ChatSession, SessionStore};
 use crate::tools::{ToolRuntime, find_tool_spec};
 use aristotele_beehive::{
-    BAND_COOP_LLM, BeeHiveCoordinator, DeliberationRequest, DeliberationStatus, band_name,
+    BeeHiveCoordinator, DeliberationRequest, DeliberationStatus, band_name,
     store::EngramStore,
 };
 use aristotele_engine::KolibryEngine;
@@ -82,6 +85,13 @@ pub struct ToolCallResult {
     pub world_state_hash: [u8; 24],
 }
 
+#[derive(Clone, Debug)]
+pub struct SessionChatResult {
+    pub session: ChatSession,
+    pub reply_message: ChatMessage,
+    pub turn: ChatTurnResult,
+}
+
 struct RuntimeState {
     secret_key: [u8; 32],
     session_token: CapabilityToken,
@@ -92,6 +102,11 @@ struct RuntimeState {
     tools: ToolRuntime,
     fallback_providers: Vec<String>,
     connectors: Vec<ConnectorConfig>,
+    palace: MemPalace,
+    honcho: HonchoStore,
+    sessions: SessionStore,
+    theme: String,
+    developer_mode: bool,
     episode_seq: u64,
 }
 
@@ -104,6 +119,8 @@ pub struct SettingsUpdate {
     pub fallback_providers: Option<Vec<String>>,
     pub denied_programs: Option<Vec<String>>,
     pub allowed_programs: Option<Vec<String>>,
+    pub theme: Option<String>,
+    pub developer_mode: Option<bool>,
 }
 
 /// Thread-safe sovereign assistant controller shared by CLI, HTTP server, and MCP server.
@@ -122,8 +139,32 @@ impl AristoteleRuntime {
             .as_ref()
             .map(|m| m.policy.clone())
             .unwrap_or_else(PolicyConfig::default);
+        let palace = if let Some(ref hd) = cfg.home_dir {
+            MemPalace::open_or_bootstrap(hd)?
+        } else {
+            MemPalace::in_memory()
+        };
+        let honcho = if let Some(ref hd) = cfg.home_dir {
+            HonchoStore::open_or_bootstrap(hd)?
+        } else {
+            HonchoStore::in_memory()
+        };
+        let sessions = SessionStore::open(cfg.home_dir.as_deref())?;
+        let theme = memory
+            .as_ref()
+            .map(|m| m.config.theme.clone())
+            .unwrap_or_else(|| "midnight-honey".to_string());
+        let developer_mode = memory
+            .as_ref()
+            .map(|m| m.config.developer_mode)
+            .unwrap_or(false);
 
-        let session_token = mint_capability(&cfg.secret_key, 1, cfg.max_rung, b"*", 0);
+        let effective_max_rung = memory
+            .as_ref()
+            .and_then(|m| CapabilityRung::from_u8(m.config.default_rung))
+            .map(|saved| saved.max(cfg.max_rung))
+            .unwrap_or(cfg.max_rung);
+        let session_token = mint_capability(&cfg.secret_key, 1, effective_max_rung, b"*", 0);
 
         let mut coordinator = BeeHiveCoordinator::<65536>::new();
 
@@ -173,6 +214,11 @@ impl AristoteleRuntime {
                 .filter(|m| m.config.default_model != "kolibry-pack5")
                 .map(|m| m.config.default_model.clone())
         });
+        let coop_api_key = cfg.coop_api_key.or_else(|| {
+            let p = coop_base_url.as_deref()?;
+            let mem = memory.as_ref()?;
+            mem.config.key_for(p).map(ToString::to_string)
+        });
         let fallback_providers = if cfg.fallback_providers.is_empty() {
             memory
                 .as_ref()
@@ -191,7 +237,7 @@ impl AristoteleRuntime {
             workspace_root: cfg.workspace_root,
             coop_base_url,
             coop_model,
-            coop_api_key: cfg.coop_api_key,
+            coop_api_key,
             memory,
             policy,
         };
@@ -207,6 +253,11 @@ impl AristoteleRuntime {
                 tools,
                 fallback_providers,
                 connectors,
+                palace,
+                honcho,
+                sessions,
+                theme,
+                developer_mode,
                 episode_seq: 0,
             }),
         })
@@ -321,137 +372,54 @@ impl AristoteleRuntime {
         prompt: &str,
         requested_rung: Option<CapabilityRung>,
     ) -> Result<ChatTurnResult, String> {
-        let start = Instant::now();
         let mut guard = self.state.lock().unwrap();
+        let (turn, _) = run_chat_core(&mut guard, prompt, &[], "default", requested_rung)?;
+        Ok(turn)
+    }
 
-        let engram_hit_entry = guard.engrams.lookup(prompt);
-        let has_coop = guard.tools.coop_base_url.is_some();
-        let effective_rung = requested_rung.unwrap_or(CapabilityRung::Rung0ReadOnly);
-        let tok = guard.session_token;
-        let key = guard.secret_key;
-
-        let outcome = guard.coordinator.deliberate(
-            &key,
-            &DeliberationRequest {
-                prompt,
-                required_rung: effective_rung,
-                scope: b"chat",
-                token: &tok,
-                now_epoch_s: epoch_secs(),
-                timestamp_ms: epoch_ms(),
-                has_coop_llm: has_coop,
-                external_engram_hit: engram_hit_entry.is_some(),
-            },
-        );
-        persist_emitted(&mut guard, &outcome, prompt.as_bytes(), b"chat")?;
-
-        let (reply, provider_used) = match outcome.status {
-            DeliberationStatus::Refused(reason) => (
-                format!("REFUSE (SPHIST/1 invariant enforced): {}", reason.reason_str()),
-                "refused".to_string(),
-            ),
-            DeliberationStatus::LedgerError(err) => {
-                return Err(format!("SPHIST/1 ledger error: {err:?}"));
-            }
-            DeliberationStatus::Collapsed => {
-                if let Some(rec) = engram_hit_entry {
-                    (rec.response, "engram-o1".to_string())
-                } else if has_coop
-                    && tok.max_rung >= CapabilityRung::Rung3ExternalNet
-                    && (outcome.winning_band == BAND_COOP_LLM
-                        || guard.tools.coop_base_url.is_some())
-                {
-                    let mut chain = Vec::new();
-                    if let Some(ref primary) = guard.tools.coop_base_url {
-                        let spec = ProviderSpec::resolve(
-                            primary,
-                            guard.tools.coop_model.as_deref(),
-                            guard.tools.coop_api_key.clone(),
-                        );
-                        if spec.dialect != ProviderDialect::LocalKolibry {
-                            chain.push(spec);
-                        }
-                    }
-                    for fb in &guard.fallback_providers {
-                        let spec = ProviderSpec::resolve(fb, None, None);
-                        if spec.dialect != ProviderDialect::LocalKolibry
-                            && !chain.iter().any(|x| x.id == spec.id && x.base_url == spec.base_url)
-                        {
-                            chain.push(spec);
-                        }
-                    }
-                    let mem_ctx = guard
-                        .tools
-                        .memory
-                        .as_ref()
-                        .map(|m| m.build_context_block(1800))
-                        .unwrap_or_default();
-                    match query_with_fallback(&chain, &mem_ctx, prompt) {
-                        Ok((pid, txt)) => (txt, pid),
-                        Err(_) => {
-                            let hw = KolibryEngine::hardware_profile();
-                            (
-                                KolibryEngine::synthesize_local_reply(
-                                    prompt,
-                                    band_name(outcome.winning_band),
-                                    &format_worker_mask(outcome.worker_mask),
-                                    &hw,
-                                ),
-                                "kolibry-local-fallback".to_string(),
-                            )
-                        }
-                    }
-                } else {
-                    let hw = KolibryEngine::hardware_profile();
-                    (
-                        KolibryEngine::synthesize_local_reply(
-                            prompt,
-                            band_name(outcome.winning_band),
-                            &format_worker_mask(outcome.worker_mask),
-                            &hw,
-                        ),
-                        "kolibry-local".to_string(),
-                    )
-                }
-            }
+    /// Execute one conversational chat turn persisted inside a Hermes-style session with Honcho + MemPalace learning.
+    pub fn handle_session_chat(
+        &self,
+        session_id_opt: Option<&str>,
+        prompt: &str,
+        requested_rung: Option<CapabilityRung>,
+    ) -> Result<SessionChatResult, String> {
+        let mut guard = self.state.lock().unwrap();
+        let sess = guard.sessions.get_or_create(session_id_opt)?;
+        let sid = sess.id.clone();
+        let history = guard.sessions.recent_history(&sid, 12);
+        let (turn, memory_saved) = run_chat_core(&mut guard, prompt, &history, &sid, requested_rung)?;
+        let active_model = guard
+            .tools
+            .coop_model
+            .clone()
+            .or_else(|| {
+                guard
+                    .tools
+                    .memory
+                    .as_ref()
+                    .map(|m| m.config.default_model.clone())
+            })
+            .unwrap_or_else(|| "kolibry-pack5".to_string());
+        let now = epoch_secs();
+        let reply_msg = ChatMessage {
+            id: format!("a-{now}-{}", guard.episode_seq),
+            role: "assistant".to_string(),
+            content: turn.reply.clone(),
+            created_at: now,
+            provider: turn.provider_used.clone(),
+            model: active_model,
+            engram_hit: turn.engram_hit,
+            latency_us: turn.latency_us,
+            band: turn.winning_band.to_string(),
+            witness_hex: hex_encode(&turn.frame.witness_seal),
+            memory_saved,
         };
-
-        guard.episode_seq += 1;
-        let _ep_id = guard.episode_seq;
-        // Keep compaction path exercised without bloating state on every turn.
-        let ep = TraceEpisode {
-            episode_id: guard.episode_seq,
-            origin_gen: outcome.final_frame.origin_gen,
-            witness_valid: matches!(outcome.status, DeliberationStatus::Collapsed),
-            exit_code: if matches!(outcome.status, DeliberationStatus::Collapsed) {
-                0
-            } else {
-                1
-            },
-            prompt,
-            logs: &format!(
-                "band={} provider={} mask=0x{:02x} witness={}",
-                band_name(outcome.winning_band),
-                provider_used,
-                outcome.worker_mask,
-                hex_encode(&outcome.final_frame.witness_seal)
-            ),
-            tool_calls: "",
-            reasoning: &reply,
-        };
-        let _ = compact_episode(&ep);
-
-        let latency_us = start.elapsed().as_micros().max(1) as u64;
-        Ok(ChatTurnResult {
-            reply,
-            provider_used,
-            engram_hit: outcome.engram_hit,
-            worker_mask: outcome.worker_mask,
-            winning_band: band_name(outcome.winning_band),
-            frame: outcome.final_frame,
-            audit_head: outcome.audit_head,
-            world_state_hash: outcome.world_state_hash,
-            latency_us,
+        let updated = guard.sessions.append_turn(&sid, prompt, reply_msg.clone())?;
+        Ok(SessionChatResult {
+            session: updated,
+            reply_message: reply_msg,
+            turn,
         })
     }
 
@@ -514,15 +482,27 @@ impl AristoteleRuntime {
         build_settings_json(&guard)
     }
 
-    /// Update provider/model/capability-rung/policy live and persist to `config.json` & `policy.json`.
+    /// Update provider/model/capability-rung/theme/policy live and persist to `config.json` & `policy.json`.
     pub fn update_settings(&self, upd: SettingsUpdate) -> Result<JsonValue, String> {
         let mut guard = self.state.lock().unwrap();
+        let mut selected_external_provider = false;
         if let Some(ref p) = upd.primary_provider {
             let trimmed = p.trim();
             if trimmed == "kolibry" || trimmed.is_empty() {
                 guard.tools.coop_base_url = None;
+                guard.tools.coop_api_key = None;
             } else {
+                selected_external_provider = true;
                 guard.tools.coop_base_url = Some(trimmed.to_string());
+                let saved_key = guard
+                    .tools
+                    .memory
+                    .as_ref()
+                    .and_then(|m| m.config.key_for(trimmed))
+                    .map(ToString::to_string);
+                if saved_key.is_some() {
+                    guard.tools.coop_api_key = saved_key;
+                }
             }
             if let Some(ref mut mem) = guard.tools.memory {
                 mem.config.primary_provider = if trimmed.is_empty() {
@@ -555,11 +535,34 @@ impl AristoteleRuntime {
             if let Some(ref mut mem) = guard.tools.memory {
                 mem.config.default_rung = rung as u8;
             }
+        } else if selected_external_provider && guard.session_token.max_rung < CapabilityRung::Rung3ExternalNet {
+            // Selecting an external provider automatically unlocks Rung3ExternalNet for seamless UX.
+            let rung = CapabilityRung::Rung3ExternalNet;
+            let key = guard.secret_key;
+            guard.session_token = mint_capability(&key, epoch_secs().max(1), rung, b"*", 0);
+            if let Some(ref mut mem) = guard.tools.memory {
+                mem.config.default_rung = rung as u8;
+            }
         }
         if let Some(fbs) = upd.fallback_providers {
             guard.fallback_providers = fbs.clone();
             if let Some(ref mut mem) = guard.tools.memory {
                 mem.config.fallback_providers = fbs;
+            }
+        }
+        if let Some(ref theme) = upd.theme {
+            let trimmed = theme.trim();
+            if !trimmed.is_empty() {
+                guard.theme = trimmed.to_string();
+                if let Some(ref mut mem) = guard.tools.memory {
+                    mem.config.theme = trimmed.to_string();
+                }
+            }
+        }
+        if let Some(dm) = upd.developer_mode {
+            guard.developer_mode = dm;
+            if let Some(ref mut mem) = guard.tools.memory {
+                mem.config.developer_mode = dm;
             }
         }
         if let Some(denied) = upd.denied_programs {
@@ -598,6 +601,329 @@ impl AristoteleRuntime {
         );
         persist_emitted(&mut guard, &outcome, b"settings_update", b"settings_update")?;
         Ok(build_settings_json(&guard))
+    }
+
+    pub fn list_providers_json(&self) -> JsonValue {
+        let guard = self.state.lock().unwrap();
+        let saved_keys: Vec<(String, String)> = guard
+            .tools
+            .memory
+            .as_ref()
+            .map(|m| m.config.provider_keys.clone())
+            .unwrap_or_default();
+        let items: Vec<JsonValue> = detect_available_providers_with_keys(&saved_keys)
+            .into_iter()
+            .map(|p| {
+                let preset = find_provider_preset(p.id);
+                let api_key_env = preset.map(|x| x.api_key_env).unwrap_or("");
+                let requires_network = preset.map(|x| x.requires_network).unwrap_or(false);
+                let has_saved_key = saved_keys
+                    .iter()
+                    .any(|(k, v)| k.eq_ignore_ascii_case(p.id) && !v.trim().is_empty());
+                JsonValue::obj(vec![
+                    ("id", JsonValue::Str(p.id.to_string())),
+                    ("name", JsonValue::Str(p.display_name.to_string())),
+                    ("dialect", JsonValue::Str(p.dialect.to_string())),
+                    ("base_url", JsonValue::Str(p.base_url.to_string())),
+                    ("default_model", JsonValue::Str(p.default_model.to_string())),
+                    ("api_key_env", JsonValue::Str(api_key_env.to_string())),
+                    ("requires_network", JsonValue::Bool(requires_network)),
+                    ("has_saved_key", JsonValue::Bool(has_saved_key)),
+                    ("available", JsonValue::Bool(p.available)),
+                    ("detail", JsonValue::Str(p.detail)),
+                ])
+            })
+            .collect();
+        JsonValue::obj(vec![("providers", JsonValue::Arr(items))])
+    }
+
+    /// Save an API key into `config.json` (mode `0600`) and optionally switch primary provider + model.
+    pub fn save_provider_key(
+        &self,
+        provider_id: &str,
+        api_key: &str,
+        model_opt: Option<&str>,
+        activate: bool,
+    ) -> Result<JsonValue, String> {
+        let pid = provider_id.trim().to_ascii_lowercase();
+        if pid.is_empty() {
+            return Err("provider_id cannot be empty".to_string());
+        }
+        {
+            let mut guard = self.state.lock().unwrap();
+            if let Some(ref mut mem) = guard.tools.memory {
+                mem.config.set_key(&pid, api_key);
+                mem.save_config()?;
+            }
+            if guard
+                .tools
+                .coop_base_url
+                .as_deref()
+                .is_some_and(|p| p.eq_ignore_ascii_case(&pid))
+                || activate
+            {
+                guard.tools.coop_api_key = if api_key.trim().is_empty() {
+                    None
+                } else {
+                    Some(api_key.trim().to_string())
+                };
+            }
+        }
+        if activate {
+            let model = model_opt
+                .filter(|s| !s.trim().is_empty())
+                .map(ToString::to_string)
+                .or_else(|| find_provider_preset(&pid).map(|p| p.default_model.to_string()));
+            self.update_settings(SettingsUpdate {
+                primary_provider: Some(pid),
+                default_model: model,
+                ..SettingsUpdate::default()
+            })?;
+        }
+        Ok(self.settings_snapshot())
+    }
+
+    /// Probe ready external local/CLI/saved-key providers and optionally activate the top match.
+    pub fn auto_detect_providers(&self, activate: bool) -> Result<JsonValue, String> {
+        let saved_keys = {
+            let guard = self.state.lock().unwrap();
+            guard
+                .tools
+                .memory
+                .as_ref()
+                .map(|m| m.config.provider_keys.clone())
+                .unwrap_or_default()
+        };
+        let ready = auto_detect_best_provider(&saved_keys);
+        let top = ready.first().cloned();
+        let ready_json: Vec<JsonValue> = ready
+            .iter()
+            .map(|p| {
+                JsonValue::obj(vec![
+                    ("id", JsonValue::Str(p.id.to_string())),
+                    ("name", JsonValue::Str(p.display_name.to_string())),
+                    ("default_model", JsonValue::Str(p.default_model.to_string())),
+                    ("detail", JsonValue::Str(p.detail.clone())),
+                ])
+            })
+            .collect();
+        let mut activated_id = JsonValue::Null;
+        if activate && let Some(best) = top {
+            self.update_settings(SettingsUpdate {
+                primary_provider: Some(best.id.to_string()),
+                default_model: Some(best.default_model.to_string()),
+                ..SettingsUpdate::default()
+            })?;
+            activated_id = JsonValue::Str(best.id.to_string());
+        }
+        Ok(JsonValue::obj(vec![
+            ("detected", JsonValue::Arr(ready_json)),
+            ("activated", activated_id),
+            ("settings", self.settings_snapshot()),
+        ]))
+    }
+
+    // --- Hermes-style Session API ---
+
+    pub fn list_sessions_json(&self) -> JsonValue {
+        self.state.lock().unwrap().sessions.list_summaries_json()
+    }
+
+    pub fn create_session_json(&self, title_opt: Option<&str>) -> Result<JsonValue, String> {
+        let mut guard = self.state.lock().unwrap();
+        let sess = guard.sessions.create(title_opt)?;
+        Ok(sess.to_json())
+    }
+
+    pub fn get_session_json(&self, id: &str) -> Result<JsonValue, String> {
+        let guard = self.state.lock().unwrap();
+        guard
+            .sessions
+            .get(id)
+            .map(|s| s.to_json())
+            .ok_or_else(|| format!("session '{id}' not found"))
+    }
+
+    pub fn rename_session_json(&self, id: &str, title: &str) -> Result<JsonValue, String> {
+        let mut guard = self.state.lock().unwrap();
+        Ok(guard.sessions.rename(id, title)?.to_json())
+    }
+
+    pub fn pin_session_json(&self, id: &str, pinned: bool) -> Result<JsonValue, String> {
+        let mut guard = self.state.lock().unwrap();
+        Ok(guard.sessions.pin(id, pinned)?.to_json())
+    }
+
+    pub fn delete_session(&self, id: &str) -> Result<bool, String> {
+        self.state.lock().unwrap().sessions.delete(id)
+    }
+
+    // --- MemPalace API ---
+
+    pub fn palace_snapshot_json(&self) -> JsonValue {
+        self.state.lock().unwrap().palace.to_json()
+    }
+
+    pub fn palace_add_wing(&self, wing: &str) -> Result<JsonValue, String> {
+        let mut guard = self.state.lock().unwrap();
+        guard.palace.add_wing(wing)?;
+        Ok(guard.palace.to_json())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn palace_add_drawer(
+        &self,
+        wing: &str,
+        room: &str,
+        title: &str,
+        content: &str,
+        tags: Vec<String>,
+        importance: u8,
+    ) -> Result<JsonValue, String> {
+        let mut guard = self.state.lock().unwrap();
+        let d = guard
+            .palace
+            .add_drawer(wing, room, title, content, tags, importance, "user")?;
+        Ok(JsonValue::obj(vec![
+            ("drawer", d.to_json()),
+            ("palace", guard.palace.to_json()),
+        ]))
+    }
+
+    pub fn palace_delete_drawer(&self, id: &str) -> Result<JsonValue, String> {
+        let mut guard = self.state.lock().unwrap();
+        if !guard.palace.delete_drawer(id)? {
+            return Err(format!("drawer '{id}' not found"));
+        }
+        Ok(guard.palace.to_json())
+    }
+
+    pub fn palace_search_json(&self, query: &str, wing_opt: Option<&str>) -> JsonValue {
+        let guard = self.state.lock().unwrap();
+        let drawers: Vec<JsonValue> = guard
+            .palace
+            .search_drawers(query, wing_opt, 30)
+            .into_iter()
+            .map(|d| d.to_json())
+            .collect();
+        let triples: Vec<JsonValue> = guard
+            .palace
+            .kg_query(query, true)
+            .into_iter()
+            .map(|k| k.to_json())
+            .collect();
+        JsonValue::obj(vec![
+            ("drawers", JsonValue::Arr(drawers)),
+            ("kg_triples", JsonValue::Arr(triples)),
+        ])
+    }
+
+    pub fn palace_kg_add(
+        &self,
+        subject: &str,
+        predicate: &str,
+        object: &str,
+        confidence: u8,
+        note: &str,
+    ) -> Result<JsonValue, String> {
+        let mut guard = self.state.lock().unwrap();
+        let t = guard
+            .palace
+            .kg_add(subject, predicate, object, confidence, note)?;
+        Ok(JsonValue::obj(vec![
+            ("triple", t.to_json()),
+            ("palace", guard.palace.to_json()),
+        ]))
+    }
+
+    pub fn palace_kg_invalidate(&self, id: &str) -> Result<JsonValue, String> {
+        let mut guard = self.state.lock().unwrap();
+        if !guard.palace.kg_invalidate(id)? {
+            return Err(format!("knowledge triple '{id}' not found"));
+        }
+        Ok(guard.palace.to_json())
+    }
+
+    pub fn palace_add_tunnel(
+        &self,
+        from_wing: &str,
+        from_room: &str,
+        to_wing: &str,
+        to_room: &str,
+        label: &str,
+    ) -> Result<JsonValue, String> {
+        let mut guard = self.state.lock().unwrap();
+        let t = guard
+            .palace
+            .add_tunnel(from_wing, from_room, to_wing, to_room, label)?;
+        Ok(JsonValue::obj(vec![
+            ("tunnel", t.to_json()),
+            ("palace", guard.palace.to_json()),
+        ]))
+    }
+
+    pub fn palace_add_diary(&self, topic: &str, entry: &str) -> Result<JsonValue, String> {
+        let mut guard = self.state.lock().unwrap();
+        let d = guard.palace.add_diary(topic, entry)?;
+        Ok(JsonValue::obj(vec![
+            ("entry", d.to_json()),
+            ("palace", guard.palace.to_json()),
+        ]))
+    }
+
+    // --- Honcho API ---
+
+    pub fn honcho_snapshot_json(&self) -> JsonValue {
+        self.state.lock().unwrap().honcho.to_json()
+    }
+
+    pub fn honcho_update_profile(
+        &self,
+        user_name: Option<&str>,
+        assistant_name: Option<&str>,
+        communication_style: Option<&str>,
+        auto_learn: Option<bool>,
+        dialectic_summary: Option<&str>,
+    ) -> Result<JsonValue, String> {
+        let mut guard = self.state.lock().unwrap();
+        guard.honcho.update_profile(
+            user_name,
+            assistant_name,
+            communication_style,
+            auto_learn,
+            dialectic_summary,
+        )?;
+        Ok(guard.honcho.to_json())
+    }
+
+    pub fn honcho_add_card(
+        &self,
+        category: &str,
+        summary: &str,
+        pinned: bool,
+    ) -> Result<JsonValue, String> {
+        let mut guard = self.state.lock().unwrap();
+        let c = guard.honcho.add_card(category, summary, "manual", pinned)?;
+        Ok(JsonValue::obj(vec![
+            ("card", c.to_json()),
+            ("honcho", guard.honcho.to_json()),
+        ]))
+    }
+
+    pub fn honcho_delete_card(&self, id: &str) -> Result<JsonValue, String> {
+        let mut guard = self.state.lock().unwrap();
+        if !guard.honcho.delete_card(id)? {
+            return Err(format!("Honcho card '{id}' not found"));
+        }
+        Ok(guard.honcho.to_json())
+    }
+
+    pub fn honcho_toggle_pin(&self, id: &str, pinned: bool) -> Result<JsonValue, String> {
+        let mut guard = self.state.lock().unwrap();
+        if !guard.honcho.toggle_pin(id, pinned)? {
+            return Err(format!("Honcho card '{id}' not found"));
+        }
+        Ok(guard.honcho.to_json())
     }
 
     pub fn list_connectors_json(&self) -> JsonValue {
@@ -832,6 +1158,73 @@ impl AristoteleRuntime {
                             hex_encode(&sum.world_state_hash),
                         )
                     }
+                    "palace_search" => {
+                        let q = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
+                        let w = args.get("wing").and_then(|v| v.as_str());
+                        let hits = guard.palace.search_drawers(q, w, 12);
+                        JsonValue::Arr(hits.iter().map(|d| d.to_json()).collect()).to_json_string()
+                    }
+                    "palace_add_drawer" => {
+                        let content = args
+                            .get("content")
+                            .and_then(|v| v.as_str())
+                            .ok_or_else(|| "missing required string 'content'".to_string())?;
+                        let wing = args.get("wing").and_then(|v| v.as_str()).unwrap_or("personal");
+                        let room = args.get("room").and_then(|v| v.as_str()).unwrap_or("general");
+                        let title = args.get("title").and_then(|v| v.as_str()).unwrap_or("");
+                        let d = guard.palace.add_drawer(
+                            wing,
+                            room,
+                            title,
+                            content,
+                            Vec::new(),
+                            4,
+                            "mcp",
+                        )?;
+                        d.to_json().to_json_string()
+                    }
+                    "palace_kg_query" => {
+                        let q = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
+                        let hist = args
+                            .get("include_historical")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false);
+                        let res = guard.palace.kg_query(q, hist);
+                        JsonValue::Arr(res.iter().map(|t| t.to_json()).collect()).to_json_string()
+                    }
+                    "palace_kg_add" => {
+                        let s = args
+                            .get("subject")
+                            .and_then(|v| v.as_str())
+                            .ok_or_else(|| "missing 'subject'".to_string())?;
+                        let p = args
+                            .get("predicate")
+                            .and_then(|v| v.as_str())
+                            .ok_or_else(|| "missing 'predicate'".to_string())?;
+                        let o = args
+                            .get("object")
+                            .and_then(|v| v.as_str())
+                            .ok_or_else(|| "missing 'object'".to_string())?;
+                        let t = guard.palace.kg_add(s, p, o, 90, "mcp")?;
+                        t.to_json().to_json_string()
+                    }
+                    "honcho_profile" => guard.honcho.to_json().to_json_string(),
+                    "honcho_remember" => {
+                        let summary = args
+                            .get("summary")
+                            .and_then(|v| v.as_str())
+                            .ok_or_else(|| "missing required string 'summary'".to_string())?;
+                        let cat = args
+                            .get("category")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("fact");
+                        let pinned = args
+                            .get("pinned")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false);
+                        let c = guard.honcho.add_card(cat, summary, "mcp", pinned)?;
+                        c.to_json().to_json_string()
+                    }
                     _ => guard.tools.execute_workspace_or_compute(name, args)?,
                 };
                 Ok(ToolCallResult {
@@ -925,6 +1318,385 @@ pub fn epoch_secs() -> u64 {
         .unwrap_or(0)
 }
 
+fn run_chat_core(
+    guard: &mut RuntimeState,
+    prompt: &str,
+    history: &[(String, String)],
+    session_id_for_learn: &str,
+    requested_rung: Option<CapabilityRung>,
+) -> Result<(ChatTurnResult, Option<String>), String> {
+    let start = Instant::now();
+
+    let memory_saved = {
+        let RuntimeState {
+            honcho,
+            palace,
+            ..
+        } = guard;
+        honcho.auto_learn_from_message(prompt, session_id_for_learn, palace)
+    };
+
+    let engram_hit_entry = guard.engrams.lookup(prompt);
+    let has_coop = guard.tools.coop_base_url.is_some();
+    let effective_rung = requested_rung.unwrap_or(CapabilityRung::Rung0ReadOnly);
+    let tok = guard.session_token;
+    let key = guard.secret_key;
+
+    let outcome = guard.coordinator.deliberate(
+        &key,
+        &DeliberationRequest {
+            prompt,
+            required_rung: effective_rung,
+            scope: b"chat",
+            token: &tok,
+            now_epoch_s: epoch_secs(),
+            timestamp_ms: epoch_ms(),
+            has_coop_llm: has_coop,
+            external_engram_hit: engram_hit_entry.is_some(),
+        },
+    );
+    persist_emitted(guard, &outcome, prompt.as_bytes(), b"chat")?;
+
+    let (reply, provider_used) = match outcome.status {
+        DeliberationStatus::Refused(reason) => (
+            format!(
+                "I stopped that action for your safety ({}). You can adjust permissions anytime in **Settings -> Safety**.",
+                reason.reason_str()
+            ),
+            "refused".to_string(),
+        ),
+        DeliberationStatus::LedgerError(err) => {
+            return Err(format!("SPHIST/1 ledger error: {err:?}"));
+        }
+        DeliberationStatus::Collapsed => {
+            if let Some(rec) = engram_hit_entry {
+                (rec.response, "engram-o1".to_string())
+            } else if has_coop && tok.max_rung >= CapabilityRung::Rung3ExternalNet {
+                let mut chain = Vec::new();
+                if let Some(ref primary) = guard.tools.coop_base_url {
+                    let saved = guard
+                        .tools
+                        .memory
+                        .as_ref()
+                        .and_then(|m| m.config.key_for(primary))
+                        .map(ToString::to_string);
+                    let spec = ProviderSpec::resolve(
+                        primary,
+                        guard.tools.coop_model.as_deref(),
+                        guard.tools.coop_api_key.clone().or(saved),
+                    );
+                    if spec.dialect != ProviderDialect::LocalKolibry {
+                        chain.push(spec);
+                    }
+                }
+                for fb in &guard.fallback_providers {
+                    let saved = guard
+                        .tools
+                        .memory
+                        .as_ref()
+                        .and_then(|m| m.config.key_for(fb))
+                        .map(ToString::to_string);
+                    let spec = ProviderSpec::resolve(fb, None, saved);
+                    if spec.dialect != ProviderDialect::LocalKolibry
+                        && !chain
+                            .iter()
+                            .any(|x| x.id == spec.id && x.base_url == spec.base_url)
+                    {
+                        chain.push(spec);
+                    }
+                }
+                let unified_ctx = build_unified_memory_context(
+                    &guard.honcho,
+                    &guard.palace,
+                    guard.tools.memory.as_ref(),
+                    prompt,
+                    2400,
+                );
+                match query_with_fallback_history(&chain, &unified_ctx, history, prompt) {
+                    Ok((pid, txt)) => (txt, pid),
+                    Err(err) => (
+                        synthesize_conversational_reply(
+                            prompt,
+                            &guard.honcho,
+                            &guard.palace,
+                            guard.tools.memory.as_ref(),
+                            &guard.tools.workspace_root,
+                            tok.max_rung,
+                            Some(&err),
+                            memory_saved.as_deref(),
+                        ),
+                        "kolibry-local-fallback".to_string(),
+                    ),
+                }
+            } else if has_coop {
+                let msg = "External AI is selected, but permissions are set below **Full Access**. Go to **Settings -> Safety** and choose **Full Access** (or switch provider once) to enable network models.";
+                (
+                    synthesize_conversational_reply(
+                        prompt,
+                        &guard.honcho,
+                        &guard.palace,
+                        guard.tools.memory.as_ref(),
+                        &guard.tools.workspace_root,
+                        tok.max_rung,
+                        Some(msg),
+                        memory_saved.as_deref(),
+                    ),
+                    "kolibry-local".to_string(),
+                )
+            } else {
+                (
+                    synthesize_conversational_reply(
+                        prompt,
+                        &guard.honcho,
+                        &guard.palace,
+                        guard.tools.memory.as_ref(),
+                        &guard.tools.workspace_root,
+                        tok.max_rung,
+                        None,
+                        memory_saved.as_deref(),
+                    ),
+                    "kolibry-local".to_string(),
+                )
+            }
+        }
+    };
+
+    guard.episode_seq += 1;
+    let ep = TraceEpisode {
+        episode_id: guard.episode_seq,
+        origin_gen: outcome.final_frame.origin_gen,
+        witness_valid: matches!(outcome.status, DeliberationStatus::Collapsed),
+        exit_code: if matches!(outcome.status, DeliberationStatus::Collapsed) {
+            0
+        } else {
+            1
+        },
+        prompt,
+        logs: &format!(
+            "band={} provider={} mask=0x{:02x} witness={}",
+            band_name(outcome.winning_band),
+            provider_used,
+            outcome.worker_mask,
+            hex_encode(&outcome.final_frame.witness_seal)
+        ),
+        tool_calls: "",
+        reasoning: &reply,
+    };
+    let _ = compact_episode(&ep);
+
+    let latency_us = start.elapsed().as_micros().max(1) as u64;
+    Ok((
+        ChatTurnResult {
+            reply,
+            provider_used,
+            engram_hit: outcome.engram_hit,
+            worker_mask: outcome.worker_mask,
+            winning_band: band_name(outcome.winning_band),
+            frame: outcome.final_frame,
+            audit_head: outcome.audit_head,
+            world_state_hash: outcome.world_state_hash,
+            latency_us,
+        },
+        memory_saved,
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn synthesize_conversational_reply(
+    prompt: &str,
+    honcho: &HonchoStore,
+    palace: &MemPalace,
+    memory_store: Option<&MemoryStore>,
+    workspace_root: &Path,
+    max_rung: CapabilityRung,
+    provider_err: Option<&str>,
+    memory_saved: Option<&str>,
+) -> String {
+    let trimmed = prompt.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let clean_words = lower
+        .trim_matches(|c: char| !c.is_alphanumeric() && !c.is_whitespace())
+        .to_string();
+
+    if let Some(saved_fact) = memory_saved
+        && (clean_words.starts_with("remember")
+            || clean_words.starts_with("don't forget")
+            || clean_words.starts_with("dont forget")
+            || clean_words.starts_with("my name is")
+            || clean_words.starts_with("call me")
+            || clean_words.starts_with("please note"))
+    {
+        return format!(
+            "Got it! I saved that to your **Memory Palace** and **Honcho** profile:\n\n- **{}**\n\nI'll keep this in mind in future conversations.",
+            saved_fact
+        );
+    }
+
+    let is_greeting = matches!(
+        clean_words.as_str(),
+        "hi" | "hello"
+            | "hey"
+            | "yo"
+            | "hola"
+            | "howdy"
+            | "sup"
+            | "servus"
+            | "szia"
+            | "good morning"
+            | "good afternoon"
+            | "good evening"
+            | "hi there"
+            | "hello there"
+            | "hey there"
+    ) || clean_words.starts_with("hello aristotele")
+        || clean_words.starts_with("hi aristotele")
+        || clean_words.starts_with("hey aristotele");
+
+    if is_greeting {
+        let greeting = if honcho.user_name.is_empty() {
+            format!("Hello! I'm **{}**, your private AI assistant.", honcho.assistant_name)
+        } else {
+            format!(
+                "Hello, **{}**! Good to see you again.",
+                honcho.user_name
+            )
+        };
+        let drawer_cnt = palace.drawers.len();
+        let card_cnt = honcho.peer_cards.len();
+        let mut out = format!(
+            "{greeting}\n\n\
+I'm currently running in **Offline Mode** right on your device — private, instant, and ready to organize what matters.\n\n\
+**What I can help you with right now:**\n\
+- **Remember anything:** Say *\"Remember that I prefer concise replies\"* or open **Memory** ({drawer_cnt} palace notes, {card_cnt} profile cards).\n\
+- **Organize ideas & projects:** Start multiple chats in the sidebar anytime — everything stays saved locally.\n\
+- **Connect an AI brain anytime:** Open **AI Models** and click **Auto-Detect Local AI** (Ollama / LM Studio) or paste an OpenAI / Claude / Gemini API key."
+        );
+        if let Some(err) = provider_err {
+            out.push_str(&format!("\n\n*(Note: couldn't reach your configured external model yet: {err})*"));
+        }
+        return out;
+    }
+
+    if lower.contains("what do you remember")
+        || lower.contains("what do you know about me")
+        || lower.contains("who am i")
+        || lower.contains("what's my name")
+        || lower.contains("what is my name")
+        || lower.contains("show my memor")
+    {
+        let mut out = String::from("Here is what I currently know from **Honcho** and your **Memory Palace**:\n\n");
+        if !honcho.user_name.is_empty() {
+            out.push_str(&format!("- **Your name:** {}\n", honcho.user_name));
+        }
+        out.push_str(&format!("- **Preferred style:** {}\n", honcho.communication_style));
+        if !honcho.peer_cards.is_empty() {
+            out.push_str("\n**Honcho Profile Notes:**\n");
+            for c in honcho.peer_cards.iter().take(6) {
+                out.push_str(&format!("- [{}] {}\n", c.category, c.summary));
+            }
+        }
+        let drawers: Vec<_> = palace
+            .search_drawers("", None, 5)
+            .into_iter()
+            .filter(|d| d.id != "drw-welcome")
+            .collect();
+        if !drawers.is_empty() {
+            out.push_str("\n**Recent Memory Palace Drawers:**\n");
+            for d in drawers {
+                out.push_str(&format!("- **{}** ({}/{}): {}\n", d.title, d.wing, d.room, d.content));
+            }
+        }
+        let facts = palace.kg_query("", false);
+        if !facts.is_empty() {
+            out.push_str("\n**Active Knowledge Graph Facts:**\n");
+            for f in facts.into_iter().take(5) {
+                out.push_str(&format!("- {} {} {}\n", f.subject, f.predicate, f.object));
+            }
+        }
+        if honcho.user_name.is_empty() && honcho.peer_cards.is_empty() && palace.drawers.len() <= 1 {
+            out.push_str("\nWe're just getting started! Tell me your name, preferences, or what you're working on and I'll remember it cleanly.");
+        }
+        return out;
+    }
+
+    if lower.contains("what can you do")
+        || lower == "help"
+        || lower.contains("how do i connect")
+        || lower.contains("how to connect")
+    {
+        return "Here is how to get the most out of **Aristotele**:\n\n\
+1. **Chat & Sessions:** Keep different topics separated with **+ New Chat** in the left sidebar.\n\
+2. **Memory (MemPalace + Honcho):** Save notes into Wings & Rooms, track facts over time, and customize how Aristotele adapts to you.\n\
+3. **AI Models:** Click **AI Models -> Auto-Detect Local AI** to connect Ollama or LM Studio with one click, or save an API key for Claude, OpenAI, Gemini, or OpenRouter.\n\
+4. **Themes:** Pick from 6 themes using the color dots in the top bar or **Settings -> Appearance**."
+            .to_string();
+    }
+
+    if (lower.contains("list files") || lower.contains("what files") || lower.contains("show files"))
+        && max_rung >= CapabilityRung::Rung1WorkspaceRead
+        && let Ok(entries) = std::fs::read_dir(workspace_root)
+    {
+        let mut names: Vec<String> = entries
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| !n.starts_with('.'))
+            .take(18)
+            .collect();
+        names.sort();
+        if !names.is_empty() {
+            return format!(
+                "Here are the top-level items in your workspace (`{}`):\n\n- {}",
+                workspace_root.file_name().and_then(|s| s.to_str()).unwrap_or("workspace"),
+                names.join("\n- ")
+            );
+        }
+    }
+
+    // Search MemPalace and MEMORY.md for anything relevant before answering.
+    let mut relevant = Vec::new();
+    for d in palace
+        .search_drawers(trimmed, None, 3)
+        .into_iter()
+        .filter(|d| d.id != "drw-welcome")
+    {
+        relevant.push(format!("- **{}** ({}/{}): {}", d.title, d.wing, d.room, d.content));
+    }
+    if let Some(mem) = memory_store {
+        for hit in mem.search_memory(trimmed).into_iter().take(3) {
+            relevant.push(format!("- {hit}"));
+        }
+    }
+
+    let mut out = String::new();
+    if let Some(saved_fact) = memory_saved {
+        out.push_str(&format!("Remembered: **{}**\n\n", saved_fact));
+    }
+    if !relevant.is_empty() {
+        out.push_str("Here is what I found in your saved memories:\n\n");
+        out.push_str(&relevant.join("\n"));
+        out.push_str("\n\n");
+    }
+
+    if let Some(err) = provider_err {
+        out.push_str(&format!(
+            "I tried calling your selected AI model, but couldn't get a response right now:\n> {}\n\n\
+You can check your key or switch providers anytime in **AI Models**.",
+            err
+        ));
+    } else if relevant.is_empty() {
+        out.push_str(&format!(
+            "I'm currently in **Offline Mode**, so I don't have a conversational language model connected for open-ended answers to \"{}\".\n\n\
+To enable full AI replies:\n\
+- Click **AI Models -> Auto-Detect Local AI** (works great with free local **Ollama** or **LM Studio**), or\n\
+- Paste an API key for **Claude**, **OpenAI**, **Gemini**, or **OpenRouter**.",
+            trimmed
+        ));
+    } else {
+        out.push_str("*(Connect a model in **AI Models** anytime for full AI synthesis around these notes.)*");
+    }
+    out
+}
+
 fn build_settings_json(guard: &RuntimeState) -> JsonValue {
     let primary = guard
         .tools
@@ -946,6 +1718,19 @@ fn build_settings_json(guard: &RuntimeState) -> JsonValue {
         .as_ref()
         .map(|m| m.home_dir.display().to_string())
         .unwrap_or_default();
+    let saved_key_providers: Vec<JsonValue> = guard
+        .tools
+        .memory
+        .as_ref()
+        .map(|m| {
+            m.config
+                .provider_keys
+                .iter()
+                .filter(|(_, v)| !v.trim().is_empty())
+                .map(|(k, _)| JsonValue::Str(k.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
     JsonValue::obj(vec![
         ("primary_provider", JsonValue::Str(primary)),
         ("default_model", JsonValue::Str(model)),
@@ -954,6 +1739,11 @@ fn build_settings_json(guard: &RuntimeState) -> JsonValue {
             "default_rung_label",
             JsonValue::Str(guard.session_token.max_rung.as_str().to_string()),
         ),
+        ("theme", JsonValue::Str(guard.theme.clone())),
+        ("developer_mode", JsonValue::Bool(guard.developer_mode)),
+        ("saved_key_providers", JsonValue::Arr(saved_key_providers)),
+        ("honcho_user_name", JsonValue::Str(guard.honcho.user_name.clone())),
+        ("palace_stats", guard.palace.stats_json()),
         (
             "fallback_providers",
             JsonValue::Arr(

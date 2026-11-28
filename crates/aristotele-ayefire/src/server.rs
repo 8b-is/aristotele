@@ -6,7 +6,6 @@ use crate::http::{HttpRequest, HttpResponse, format_openai_sse_chunks, read_http
 use crate::json::JsonValue;
 use crate::mcp::handle_mcp_request;
 use crate::memory::ConnectorConfig;
-use crate::providers::detect_available_providers;
 use crate::runtime::{AristoteleRuntime, SettingsUpdate, epoch_secs, hex_encode};
 use crate::tools::BUILTIN_TOOLS;
 use crate::webapp::WEBAPP_HTML;
@@ -153,16 +152,48 @@ pub fn route_request(runtime: &AristoteleRuntime, req: &HttpRequest) -> HttpResp
                 ),
             ]),
         ),
-        ("POST", "/v1/chat/completions") => handle_openai_chat(runtime, &req.body),
+        ("POST", "/v1/chat/completions") => {
+            if req.header("x-aristotele-internal").is_some() {
+                error_json(400, "loopback self-call prevented")
+            } else {
+                handle_openai_chat(runtime, &req.body)
+            }
+        }
         ("POST", "/v1/messages") => handle_anthropic_messages(runtime, &req.body),
         ("POST", "/mcp") => handle_http_mcp(runtime, &req.body),
         ("GET", "/.well-known/agent.json") => handle_a2a_agent_card(runtime),
         ("POST", "/a2a") => handle_a2a_task(runtime, &req.body),
         ("POST", "/v1/webhook") => handle_webhook(runtime, &req.body),
-        ("GET", "/v1/providers") => handle_providers_list(),
+        ("GET", "/v1/providers") => HttpResponse::json(200, &runtime.list_providers_json()),
+        ("POST", "/v1/providers/key") => handle_provider_key_post(runtime, &req.body),
+        ("POST", "/v1/providers/auto-detect") => handle_provider_autodetect(runtime, &req.body),
         ("GET", "/v1/ecosystem") => handle_ecosystem_list(),
         ("GET", "/v1/settings") => HttpResponse::json(200, &runtime.settings_snapshot()),
         ("POST", "/v1/settings") => handle_settings_post(runtime, &req.body),
+        ("GET", "/v1/sessions") => HttpResponse::json(
+            200,
+            &JsonValue::obj(vec![("sessions", runtime.list_sessions_json())]),
+        ),
+        ("POST", "/v1/sessions") => handle_session_create(runtime, &req.body),
+        ("POST", "/v1/sessions/get") => handle_session_get(runtime, &req.body),
+        ("POST", "/v1/sessions/chat") => handle_session_chat_http(runtime, &req.body),
+        ("POST", "/v1/sessions/rename") => handle_session_rename(runtime, &req.body),
+        ("POST", "/v1/sessions/pin") => handle_session_pin(runtime, &req.body),
+        ("POST", "/v1/sessions/delete") => handle_session_delete(runtime, &req.body),
+        ("GET", "/v1/palace") => HttpResponse::json(200, &runtime.palace_snapshot_json()),
+        ("POST", "/v1/palace/wing") => handle_palace_wing(runtime, &req.body),
+        ("POST", "/v1/palace/drawer") => handle_palace_drawer_add(runtime, &req.body),
+        ("POST", "/v1/palace/drawer/delete") => handle_palace_drawer_delete(runtime, &req.body),
+        ("POST", "/v1/palace/search") => handle_palace_search(runtime, &req.body),
+        ("POST", "/v1/palace/kg") => handle_palace_kg_add(runtime, &req.body),
+        ("POST", "/v1/palace/kg/invalidate") => handle_palace_kg_invalidate(runtime, &req.body),
+        ("POST", "/v1/palace/tunnel") => handle_palace_tunnel_add(runtime, &req.body),
+        ("POST", "/v1/palace/diary") => handle_palace_diary_add(runtime, &req.body),
+        ("GET", "/v1/honcho") => HttpResponse::json(200, &runtime.honcho_snapshot_json()),
+        ("POST", "/v1/honcho") => handle_honcho_profile_post(runtime, &req.body),
+        ("POST", "/v1/honcho/card") => handle_honcho_card_add(runtime, &req.body),
+        ("POST", "/v1/honcho/card/delete") => handle_honcho_card_delete(runtime, &req.body),
+        ("POST", "/v1/honcho/card/pin") => handle_honcho_card_pin(runtime, &req.body),
         ("GET", "/v1/connectors") => HttpResponse::json(
             200,
             &JsonValue::obj(vec![("connectors", runtime.list_connectors_json())]),
@@ -571,24 +602,6 @@ fn handle_webhook(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
     }
 }
 
-fn handle_providers_list() -> HttpResponse {
-    let items: Vec<JsonValue> = detect_available_providers()
-        .into_iter()
-        .map(|p| {
-            JsonValue::obj(vec![
-                ("id", JsonValue::Str(p.id.to_string())),
-                ("name", JsonValue::Str(p.display_name.to_string())),
-                ("dialect", JsonValue::Str(p.dialect.to_string())),
-                ("base_url", JsonValue::Str(p.base_url.to_string())),
-                ("default_model", JsonValue::Str(p.default_model.to_string())),
-                ("available", JsonValue::Bool(p.available)),
-                ("detail", JsonValue::Str(p.detail)),
-            ])
-        })
-        .collect();
-    HttpResponse::json(200, &JsonValue::obj(vec![("providers", JsonValue::Arr(items))]))
-}
-
 fn handle_ecosystem_list() -> HttpResponse {
     let items: Vec<JsonValue> = probe_ecosystem()
         .into_iter()
@@ -730,10 +743,424 @@ fn handle_settings_post(runtime: &AristoteleRuntime, body: &[u8]) -> HttpRespons
         fallback_providers: list_field("fallback_providers"),
         denied_programs: list_field("denied_programs"),
         allowed_programs: list_field("allowed_programs"),
+        theme: parsed
+            .get("theme")
+            .and_then(|v| v.as_str())
+            .map(ToString::to_string),
+        developer_mode: parsed.get("developer_mode").and_then(|v| v.as_bool()),
     };
     match runtime.update_settings(upd) {
         Ok(snap) => HttpResponse::json(200, &snap),
         Err(e) => error_json(400, &e),
+    }
+}
+
+fn handle_provider_key_post(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(pid) = parsed.get("provider_id").and_then(|v| v.as_str()) else {
+        return error_json(400, "missing 'provider_id'");
+    };
+    let api_key = parsed
+        .get("api_key")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let model = parsed.get("model").and_then(|v| v.as_str());
+    let activate = parsed
+        .get("activate")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    match runtime.save_provider_key(pid, api_key, model, activate) {
+        Ok(settings) => HttpResponse::json(
+            200,
+            &JsonValue::obj(vec![
+                ("ok", JsonValue::Bool(true)),
+                ("settings", settings),
+                ("providers", runtime.list_providers_json()),
+            ]),
+        ),
+        Err(e) => error_json(400, &e),
+    }
+}
+
+fn handle_provider_autodetect(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let activate = if body.is_empty() {
+        true
+    } else {
+        match parse_body_json(body) {
+            Ok(v) => v.get("activate").and_then(|x| x.as_bool()).unwrap_or(true),
+            Err(r) => return r,
+        }
+    };
+    match runtime.auto_detect_providers(activate) {
+        Ok(res) => HttpResponse::json(200, &res),
+        Err(e) => error_json(400, &e),
+    }
+}
+
+fn handle_session_create(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let title = if body.is_empty() {
+        None
+    } else {
+        match parse_body_json(body) {
+            Ok(v) => v.get("title").and_then(|x| x.as_str()).map(ToString::to_string),
+            Err(r) => return r,
+        }
+    };
+    match runtime.create_session_json(title.as_deref()) {
+        Ok(session) => HttpResponse::json(
+            200,
+            &JsonValue::obj(vec![
+                ("ok", JsonValue::Bool(true)),
+                ("session", session),
+                ("sessions", runtime.list_sessions_json()),
+            ]),
+        ),
+        Err(e) => error_json(400, &e),
+    }
+}
+
+fn handle_session_get(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(id) = parsed.get("id").and_then(|v| v.as_str()) else {
+        return error_json(400, "missing 'id'");
+    };
+    match runtime.get_session_json(id) {
+        Ok(session) => HttpResponse::json(200, &JsonValue::obj(vec![("session", session)])),
+        Err(e) => error_json(404, &e),
+    }
+}
+
+fn handle_session_chat_http(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let sid = parsed.get("session_id").and_then(|v| v.as_str());
+    let prompt = parsed
+        .get("message")
+        .or_else(|| parsed.get("prompt"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    if prompt.is_empty() {
+        return error_json(400, "missing non-empty 'message'");
+    }
+    let req_rung = parsed
+        .get("rung")
+        .and_then(|r| r.as_u64())
+        .and_then(|v| CapabilityRung::from_u8(v as u8));
+
+    match runtime.handle_session_chat(sid, prompt, req_rung) {
+        Ok(res) => HttpResponse::json(
+            200,
+            &JsonValue::obj(vec![
+                ("ok", JsonValue::Bool(true)),
+                ("session", res.session.to_json()),
+                ("sessions", runtime.list_sessions_json()),
+                ("message", res.reply_message.to_json()),
+                ("reply", JsonValue::Str(res.turn.reply)),
+                ("provider", JsonValue::Str(res.turn.provider_used)),
+                (
+                    "memory_saved",
+                    match res.reply_message.memory_saved {
+                        Some(m) => JsonValue::Str(m),
+                        None => JsonValue::Null,
+                    },
+                ),
+                ("honcho", runtime.honcho_snapshot_json()),
+                ("palace_stats", runtime.palace_snapshot_json().get("stats").cloned().unwrap_or(JsonValue::Null)),
+                (
+                    "meta",
+                    JsonValue::obj(vec![
+                        ("band", JsonValue::Str(res.turn.winning_band.to_string())),
+                        ("engram_hit", JsonValue::Bool(res.turn.engram_hit)),
+                        ("latency_us", JsonValue::Int(res.turn.latency_us as i64)),
+                        (
+                            "witness_seal",
+                            JsonValue::Str(hex_encode(&res.turn.frame.witness_seal)),
+                        ),
+                    ]),
+                ),
+            ]),
+        ),
+        Err(e) => error_json(400, &e),
+    }
+}
+
+fn handle_session_rename(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(id) = parsed.get("id").and_then(|v| v.as_str()) else {
+        return error_json(400, "missing 'id'");
+    };
+    let Some(title) = parsed.get("title").and_then(|v| v.as_str()) else {
+        return error_json(400, "missing 'title'");
+    };
+    match runtime.rename_session_json(id, title) {
+        Ok(sess) => HttpResponse::json(
+            200,
+            &JsonValue::obj(vec![
+                ("ok", JsonValue::Bool(true)),
+                ("session", sess),
+                ("sessions", runtime.list_sessions_json()),
+            ]),
+        ),
+        Err(e) => error_json(400, &e),
+    }
+}
+
+fn handle_session_pin(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(id) = parsed.get("id").and_then(|v| v.as_str()) else {
+        return error_json(400, "missing 'id'");
+    };
+    let pinned = parsed.get("pinned").and_then(|v| v.as_bool()).unwrap_or(true);
+    match runtime.pin_session_json(id, pinned) {
+        Ok(sess) => HttpResponse::json(
+            200,
+            &JsonValue::obj(vec![
+                ("ok", JsonValue::Bool(true)),
+                ("session", sess),
+                ("sessions", runtime.list_sessions_json()),
+            ]),
+        ),
+        Err(e) => error_json(404, &e),
+    }
+}
+
+fn handle_session_delete(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(id) = parsed.get("id").and_then(|v| v.as_str()) else {
+        return error_json(400, "missing 'id'");
+    };
+    match runtime.delete_session(id) {
+        Ok(true) => HttpResponse::json(
+            200,
+            &JsonValue::obj(vec![
+                ("ok", JsonValue::Bool(true)),
+                ("sessions", runtime.list_sessions_json()),
+            ]),
+        ),
+        Ok(false) => error_json(404, "session not found"),
+        Err(e) => error_json(400, &e),
+    }
+}
+
+fn handle_palace_wing(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(wing) = parsed.get("wing").and_then(|v| v.as_str()) else {
+        return error_json(400, "missing 'wing'");
+    };
+    match runtime.palace_add_wing(wing) {
+        Ok(palace) => HttpResponse::json(200, &palace),
+        Err(e) => error_json(400, &e),
+    }
+}
+
+fn handle_palace_drawer_add(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let wing = parsed.get("wing").and_then(|v| v.as_str()).unwrap_or("personal");
+    let room = parsed.get("room").and_then(|v| v.as_str()).unwrap_or("general");
+    let title = parsed.get("title").and_then(|v| v.as_str()).unwrap_or("");
+    let Some(content) = parsed.get("content").and_then(|v| v.as_str()) else {
+        return error_json(400, "missing 'content'");
+    };
+    let tags = parsed
+        .get("tags")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| x.as_str().map(ToString::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let importance = parsed
+        .get("importance")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(3) as u8;
+    match runtime.palace_add_drawer(wing, room, title, content, tags, importance) {
+        Ok(res) => HttpResponse::json(200, &res),
+        Err(e) => error_json(400, &e),
+    }
+}
+
+fn handle_palace_drawer_delete(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(id) = parsed.get("id").and_then(|v| v.as_str()) else {
+        return error_json(400, "missing 'id'");
+    };
+    match runtime.palace_delete_drawer(id) {
+        Ok(palace) => HttpResponse::json(200, &palace),
+        Err(e) => error_json(404, &e),
+    }
+}
+
+fn handle_palace_search(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let q = parsed.get("query").and_then(|v| v.as_str()).unwrap_or("");
+    let wing = parsed.get("wing").and_then(|v| v.as_str());
+    HttpResponse::json(200, &runtime.palace_search_json(q, wing))
+}
+
+fn handle_palace_kg_add(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(subject) = parsed.get("subject").and_then(|v| v.as_str()) else {
+        return error_json(400, "missing 'subject'");
+    };
+    let Some(predicate) = parsed.get("predicate").and_then(|v| v.as_str()) else {
+        return error_json(400, "missing 'predicate'");
+    };
+    let Some(object) = parsed.get("object").and_then(|v| v.as_str()) else {
+        return error_json(400, "missing 'object'");
+    };
+    let confidence = parsed
+        .get("confidence")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(90) as u8;
+    let note = parsed.get("note").and_then(|v| v.as_str()).unwrap_or("");
+    match runtime.palace_kg_add(subject, predicate, object, confidence, note) {
+        Ok(res) => HttpResponse::json(200, &res),
+        Err(e) => error_json(400, &e),
+    }
+}
+
+fn handle_palace_kg_invalidate(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(id) = parsed.get("id").and_then(|v| v.as_str()) else {
+        return error_json(400, "missing 'id'");
+    };
+    match runtime.palace_kg_invalidate(id) {
+        Ok(palace) => HttpResponse::json(200, &palace),
+        Err(e) => error_json(404, &e),
+    }
+}
+
+fn handle_palace_tunnel_add(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(fw) = parsed.get("from_wing").and_then(|v| v.as_str()) else {
+        return error_json(400, "missing 'from_wing'");
+    };
+    let fr = parsed.get("from_room").and_then(|v| v.as_str()).unwrap_or("general");
+    let Some(tw) = parsed.get("to_wing").and_then(|v| v.as_str()) else {
+        return error_json(400, "missing 'to_wing'");
+    };
+    let tr = parsed.get("to_room").and_then(|v| v.as_str()).unwrap_or("general");
+    let label = parsed.get("label").and_then(|v| v.as_str()).unwrap_or("");
+    match runtime.palace_add_tunnel(fw, fr, tw, tr, label) {
+        Ok(res) => HttpResponse::json(200, &res),
+        Err(e) => error_json(400, &e),
+    }
+}
+
+fn handle_palace_diary_add(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let topic = parsed.get("topic").and_then(|v| v.as_str()).unwrap_or("general");
+    let Some(entry) = parsed.get("entry").and_then(|v| v.as_str()) else {
+        return error_json(400, "missing 'entry'");
+    };
+    match runtime.palace_add_diary(topic, entry) {
+        Ok(res) => HttpResponse::json(200, &res),
+        Err(e) => error_json(400, &e),
+    }
+}
+
+fn handle_honcho_profile_post(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    match runtime.honcho_update_profile(
+        parsed.get("user_name").and_then(|v| v.as_str()),
+        parsed.get("assistant_name").and_then(|v| v.as_str()),
+        parsed.get("communication_style").and_then(|v| v.as_str()),
+        parsed.get("auto_learn").and_then(|v| v.as_bool()),
+        parsed.get("dialectic_summary").and_then(|v| v.as_str()),
+    ) {
+        Ok(h) => HttpResponse::json(200, &h),
+        Err(e) => error_json(400, &e),
+    }
+}
+
+fn handle_honcho_card_add(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let cat = parsed.get("category").and_then(|v| v.as_str()).unwrap_or("fact");
+    let Some(summary) = parsed.get("summary").and_then(|v| v.as_str()) else {
+        return error_json(400, "missing 'summary'");
+    };
+    let pinned = parsed.get("pinned").and_then(|v| v.as_bool()).unwrap_or(false);
+    match runtime.honcho_add_card(cat, summary, pinned) {
+        Ok(res) => HttpResponse::json(200, &res),
+        Err(e) => error_json(400, &e),
+    }
+}
+
+fn handle_honcho_card_delete(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(id) = parsed.get("id").and_then(|v| v.as_str()) else {
+        return error_json(400, "missing 'id'");
+    };
+    match runtime.honcho_delete_card(id) {
+        Ok(h) => HttpResponse::json(200, &h),
+        Err(e) => error_json(404, &e),
+    }
+}
+
+fn handle_honcho_card_pin(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(id) = parsed.get("id").and_then(|v| v.as_str()) else {
+        return error_json(400, "missing 'id'");
+    };
+    let pinned = parsed.get("pinned").and_then(|v| v.as_bool()).unwrap_or(true);
+    match runtime.honcho_toggle_pin(id, pinned) {
+        Ok(h) => HttpResponse::json(200, &h),
+        Err(e) => error_json(404, &e),
     }
 }
 
@@ -966,9 +1393,9 @@ mod tests {
 
         // 4b. Web Console, Anthropic /v1/messages, A2A /.well-known/agent.json + /a2a, providers, ecosystem, webhook
         let console = http_exchange(addr, "GET", "/", None);
-        assert!(console.contains("Aristotele Studio"));
+        assert!(console.contains("Aristotele"));
         let app_page = http_exchange(addr, "GET", "/app", None);
-        assert!(app_page.contains("BeeHive Studio"));
+        assert!(app_page.contains("Aristotele"));
 
         // Settings GET & live POST update
         let s0 = http_exchange(addr, "GET", "/v1/settings", None);
@@ -1112,6 +1539,142 @@ mod tests {
             );
             assert!(String::from_utf8_lossy(&get_mem.body).contains("Saved via Studio"));
         }
+        let _ = std::fs::remove_dir_all(&tmp_home);
+    }
+
+    #[test]
+    fn sessions_palace_and_honcho_roundtrip() {
+        let tmp_home = std::env::temp_dir().join(format!(
+            "aristotele_ux_v4_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp_home);
+        let mut cfg = RuntimeConfig::for_workspace(
+            std::env::current_dir().unwrap(),
+            CapabilityRung::Rung1WorkspaceRead,
+        );
+        cfg.home_dir = Some(tmp_home.clone());
+        let rt = AristoteleRuntime::open(cfg).unwrap();
+
+        // Friendly "hello" response without raw low-level diagnostic noise.
+        let hello = route_request(
+            &rt,
+            &HttpRequest {
+                method: "POST".to_string(),
+                path: "/v1/sessions/chat".to_string(),
+                query: String::new(),
+                headers: Vec::new(),
+                body: br#"{"message":"hello"}"#.to_vec(),
+            },
+        );
+        assert_eq!(hello.status, 200);
+        let hello_body = String::from_utf8_lossy(&hello.body);
+        assert!(hello_body.contains("Offline Mode"));
+        assert!(!hello_body.contains("Workers Coupled"));
+
+        let parsed_hello = JsonValue::parse(&hello_body).unwrap();
+        let sid = parsed_hello
+            .get("session")
+            .and_then(|s| s.get("id"))
+            .and_then(|v| v.as_str())
+            .unwrap()
+            .to_string();
+
+        // Honcho + MemPalace auto-learning across turns in the same session.
+        let intro = route_request(
+            &rt,
+            &HttpRequest {
+                method: "POST".to_string(),
+                path: "/v1/sessions/chat".to_string(),
+                query: String::new(),
+                headers: Vec::new(),
+                body: format!(
+                    r#"{{"session_id":"{}","message":"My name is Peter and I prefer plain language replies"}}"#,
+                    sid
+                )
+                .into_bytes(),
+            },
+        );
+        assert_eq!(intro.status, 200);
+        let intro_body = String::from_utf8_lossy(&intro.body);
+        assert!(intro_body.contains("\"memory_saved\":\"Your name (Peter)\""));
+
+        // MemPalace drawer & KG CRUD
+        let drw_res = route_request(
+            &rt,
+            &HttpRequest {
+                method: "POST".to_string(),
+                path: "/v1/palace/drawer".to_string(),
+                query: String::new(),
+                headers: Vec::new(),
+                body: br#"{"wing":"projects","room":"home","title":"Coffee ratio","content":"18g coffee to 36g espresso"}"#.to_vec(),
+            },
+        );
+        assert_eq!(drw_res.status, 200);
+        assert!(String::from_utf8_lossy(&drw_res.body).contains("Coffee ratio"));
+
+        let kg_res = route_request(
+            &rt,
+            &HttpRequest {
+                method: "POST".to_string(),
+                path: "/v1/palace/kg".to_string(),
+                query: String::new(),
+                headers: Vec::new(),
+                body: br#"{"subject":"Peter","predicate":"uses","object":"Nushell"}"#.to_vec(),
+            },
+        );
+        assert_eq!(kg_res.status, 200);
+        let kg_id = JsonValue::parse(&String::from_utf8_lossy(&kg_res.body))
+            .unwrap()
+            .get("triple")
+            .and_then(|t| t.get("id"))
+            .and_then(|v| v.as_str())
+            .unwrap()
+            .to_string();
+
+        let inv = route_request(
+            &rt,
+            &HttpRequest {
+                method: "POST".to_string(),
+                path: "/v1/palace/kg/invalidate".to_string(),
+                query: String::new(),
+                headers: Vec::new(),
+                body: format!(r#"{{"id":"{kg_id}"}}"#).into_bytes(),
+            },
+        );
+        assert_eq!(inv.status, 200);
+
+        // Save API key & ensure secret never leaks back in settings JSON.
+        let key_resp = route_request(
+            &rt,
+            &HttpRequest {
+                method: "POST".to_string(),
+                path: "/v1/providers/key".to_string(),
+                query: String::new(),
+                headers: Vec::new(),
+                body: br#"{"provider_id":"openai","api_key":"sk-super-secret-value-123","activate":true}"#.to_vec(),
+            },
+        );
+        assert_eq!(key_resp.status, 200);
+        let key_body = String::from_utf8_lossy(&key_resp.body);
+        assert!(!key_body.contains("sk-super-secret-value-123"));
+        assert!(key_body.contains("\"openai\""));
+        // Switching to an external provider auto-unlocks Rung3ExternalNet cleanly.
+        assert!(key_body.contains("\"default_rung\":3"));
+
+        // Loopback self-call prevention guard.
+        let loop_resp = route_request(
+            &rt,
+            &HttpRequest {
+                method: "POST".to_string(),
+                path: "/v1/chat/completions".to_string(),
+                query: String::new(),
+                headers: vec![("X-Aristotele-Internal".to_string(), "1".to_string())],
+                body: br#"{"messages":[{"role":"user","content":"loop"}]}"#.to_vec(),
+            },
+        );
+        assert_eq!(loop_resp.status, 400);
+
         let _ = std::fs::remove_dir_all(&tmp_home);
     }
 }

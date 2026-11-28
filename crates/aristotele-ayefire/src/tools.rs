@@ -69,6 +69,42 @@ pub const BUILTIN_TOOLS: &[ToolSpec] = &[
         input_schema_json: r#"{"type":"object","properties":{"section":{"type":"string"},"note":{"type":"string"}},"required":["note"]}"#,
     },
     ToolSpec {
+        name: "palace_search",
+        description: "Search MemPalace memory drawers by keyword and optional wing.",
+        required_rung: CapabilityRung::Rung0ReadOnly,
+        input_schema_json: r#"{"type":"object","properties":{"query":{"type":"string"},"wing":{"type":"string"}}}"#,
+    },
+    ToolSpec {
+        name: "palace_add_drawer",
+        description: "Store a structured memory drawer in MemPalace under a wing and room.",
+        required_rung: CapabilityRung::Rung1WorkspaceRead,
+        input_schema_json: r#"{"type":"object","properties":{"wing":{"type":"string"},"room":{"type":"string"},"title":{"type":"string"},"content":{"type":"string"}},"required":["content"]}"#,
+    },
+    ToolSpec {
+        name: "palace_kg_query",
+        description: "Query active or historical MemPalace temporal knowledge graph facts.",
+        required_rung: CapabilityRung::Rung0ReadOnly,
+        input_schema_json: r#"{"type":"object","properties":{"query":{"type":"string"},"include_historical":{"type":"boolean"}}}"#,
+    },
+    ToolSpec {
+        name: "palace_kg_add",
+        description: "Add a temporal knowledge graph triple (subject, predicate, object) to MemPalace.",
+        required_rung: CapabilityRung::Rung1WorkspaceRead,
+        input_schema_json: r#"{"type":"object","properties":{"subject":{"type":"string"},"predicate":{"type":"string"},"object":{"type":"string"}},"required":["subject","predicate","object"]}"#,
+    },
+    ToolSpec {
+        name: "honcho_profile",
+        description: "Inspect Honcho user profile, preferred style, dialectic summary, and peer cards.",
+        required_rung: CapabilityRung::Rung0ReadOnly,
+        input_schema_json: r#"{"type":"object","properties":{}}"#,
+    },
+    ToolSpec {
+        name: "honcho_remember",
+        description: "Save a user preference, goal, or fact card in Honcho.",
+        required_rung: CapabilityRung::Rung1WorkspaceRead,
+        input_schema_json: r#"{"type":"object","properties":{"category":{"type":"string"},"summary":{"type":"string"},"pinned":{"type":"boolean"}},"required":["summary"]}"#,
+    },
+    ToolSpec {
         name: "workspace_tree",
         description: "List compact depth-limited files inside the jailed workspace directory.",
         required_rung: CapabilityRung::Rung1WorkspaceRead,

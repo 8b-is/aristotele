@@ -581,19 +581,20 @@ fn cmd_ask(opts: CliOptions) -> Result<(), String> {
     let prompt = opts.positional.join(" ");
     let cfg = build_runtime_config(&opts, true)?;
     let rt = AristoteleRuntime::open(cfg)?;
-    let res = rt.handle_chat(&prompt, None)?;
+    let res = rt.handle_session_chat(None, &prompt, None)?;
 
-    println!("{}", res.reply);
-    println!(
-        "\n--- provider={} | witness={} | band={} | workers={} | engram_hit={} | {} us | head={} ---",
-        res.provider_used,
-        hex_encode(&res.frame.witness_seal),
-        res.winning_band,
-        format_worker_mask(res.worker_mask),
-        res.engram_hit,
-        res.latency_us,
-        hex_encode(&res.audit_head)
-    );
+    println!("{}", res.turn.reply);
+    if std::env::var("ARISTOTELE_DEV").is_ok_and(|v| v == "1") {
+        println!(
+            "\n[provider={} | band={} | workers={} | engram_hit={} | {} us | witness={}]",
+            res.turn.provider_used,
+            res.turn.winning_band,
+            format_worker_mask(res.turn.worker_mask),
+            res.turn.engram_hit,
+            res.turn.latency_us,
+            hex_encode(&res.turn.frame.witness_seal)
+        );
+    }
     Ok(())
 }
 
@@ -615,6 +616,7 @@ fn cmd_chat(opts: CliOptions) -> Result<(), String> {
     let stdin = io::stdin();
     let mut stdout = io::stdout();
     let mut line = String::new();
+    let mut active_sid: Option<String> = None;
     loop {
         print!("aristotele> ");
         stdout.flush().map_err(|e| format!("flush failed: {e}"))?;
@@ -695,17 +697,24 @@ fn cmd_chat(opts: CliOptions) -> Result<(), String> {
             continue;
         }
 
-        let turn = rt.handle_chat(input, None)?;
-        println!(
-            "{}\n[provider={} band={} workers={} engram_hit={} {}us witness={}]",
-            turn.reply,
-            turn.provider_used,
-            turn.winning_band,
-            format_worker_mask(turn.worker_mask),
-            turn.engram_hit,
-            turn.latency_us,
-            hex_encode(&turn.frame.witness_seal)
-        );
+        let res = rt.handle_session_chat(active_sid.as_deref(), input, None)?;
+        active_sid = Some(res.session.id.clone());
+        println!("\n{}", res.turn.reply);
+        if let Some(ref saved) = res.reply_message.memory_saved {
+            println!("  [Remembered: {saved}]");
+        }
+        if std::env::var("ARISTOTELE_DEV").is_ok_and(|v| v == "1") {
+            println!(
+                "[provider={} band={} workers={} engram_hit={} {}us witness={}]",
+                res.turn.provider_used,
+                res.turn.winning_band,
+                format_worker_mask(res.turn.worker_mask),
+                res.turn.engram_hit,
+                res.turn.latency_us,
+                hex_encode(&res.turn.frame.witness_seal)
+            );
+        }
+        println!();
     }
     Ok(())
 }

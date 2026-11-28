@@ -341,16 +341,45 @@ impl CoopOpenAiClient {
     }
 
     pub fn chat_completion(&self, model: &str, prompt: &str) -> Result<String, String> {
+        self.chat_completion_messages(model, "", &[], prompt)
+    }
+
+    pub fn chat_completion_messages(
+        &self,
+        model: &str,
+        system_context: &str,
+        history: &[(String, String)],
+        prompt: &str,
+    ) -> Result<String, String> {
+        let mut msgs = Vec::new();
+        if !system_context.trim().is_empty() {
+            msgs.push(JsonValue::obj(vec![
+                ("role", JsonValue::Str("system".to_string())),
+                ("content", JsonValue::Str(system_context.to_string())),
+            ]));
+        }
+        for (role, content) in history {
+            if !content.trim().is_empty() {
+                let norm_role = if role == "assistant" {
+                    "assistant"
+                } else {
+                    "user"
+                };
+                msgs.push(JsonValue::obj(vec![
+                    ("role", JsonValue::Str(norm_role.to_string())),
+                    ("content", JsonValue::Str(content.clone())),
+                ]));
+            }
+        }
+        msgs.push(JsonValue::obj(vec![
+            ("role", JsonValue::Str("user".to_string())),
+            ("content", JsonValue::Str(prompt.to_string())),
+        ]));
+
         let payload = JsonValue::obj(vec![
             ("model", JsonValue::Str(model.to_string())),
             ("stream", JsonValue::Bool(false)),
-            (
-                "messages",
-                JsonValue::Arr(vec![JsonValue::obj(vec![
-                    ("role", JsonValue::Str("user".to_string())),
-                    ("content", JsonValue::Str(prompt.to_string())),
-                ])]),
-            ),
+            ("messages", JsonValue::Arr(msgs)),
         ]);
         let body = payload.to_json_string();
         let path = format!("{}/chat/completions", self.base_path.trim_end_matches('/'));
@@ -389,6 +418,7 @@ impl CoopOpenAiClient {
             "POST {path} HTTP/1.1\r\n\
 Host: {addr}\r\n\
 Content-Type: application/json\r\n\
+X-Aristotele-Internal: 1\r\n\
 Content-Length: {}\r\n\
 Connection: close\r\n",
             json_body.len()

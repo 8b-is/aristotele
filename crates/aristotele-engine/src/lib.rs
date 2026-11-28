@@ -265,26 +265,31 @@ impl KolibryEngine {
         })
     }
 
-    /// Generate a deterministic sovereign local response when no external LLM endpoint is attached.
+    /// Generate a warm local response when no external LLM endpoint is attached.
     pub fn synthesize_local_reply(
         prompt: &str,
-        band_label: &str,
-        worker_summary: &str,
-        hw: &HardwareProfile,
+        _band_label: &str,
+        _worker_summary: &str,
+        _hw: &HardwareProfile,
     ) -> String {
+        let p = prompt.trim();
+        let low = p.to_ascii_lowercase();
+        if matches!(
+            low.as_str(),
+            "hi" | "hello" | "hey" | "hola" | "yo" | "good morning" | "good afternoon" | "good evening"
+        ) || low.starts_with("hi ")
+            || low.starts_with("hello ")
+            || low.starts_with("hey ")
+        {
+            return "Hello! I'm **Aristotele**, running right now in private **Offline Mode** on your device.\n\n\
+No cloud account is active yet, so full open-ended AI replies aren't connected — but I can still remember facts in **MemPalace + Honcho**, save notes, and run built-in tools.\n\n\
+Click **Auto-Detect Local AI** (for Ollama / LM Studio) or choose a provider in **AI Models** whenever you'd like conversational AI."
+                .to_string();
+        }
         format!(
-            "[Aristotele Sovereign Local | {}/{} | CPU={} | GPU={} (metal={})]\n\
-Intent Band: {band_label}\n\
-Workers Coupled (F_4=F_5=4 -> F_8=1): {worker_summary}\n\n\
-Processed prompt locally without cloud lock-in: {:?}\n\
-Tip: Use MCP tools (`workspace_tree`, `read_file`, `search_text`, `ospop_inspect`, `kolibry_eval`) \
-or attach any OpenAI-compatible provider (`--provider http://127.0.0.1:11434/v1`) for co-op LLM synthesis.",
-            hw.os,
-            hw.arch,
-            hw.cpu_isa,
-            hw.gpu_backend,
-            hw.metal_active,
-            prompt.trim(),
+            "I received your message in **Offline Mode** (\"{}\").\n\n\
+To generate rich conversational AI responses, connect Ollama or add an API key in **AI Models**.",
+            p
         )
     }
 }

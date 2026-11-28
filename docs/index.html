@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Aristotele v0.3.0 — Sovereign OS-Agnostic BeeHive AI Assistant</title>
-<meta name="description" content="Zero-dependency Rust AI assistant unifying kolibry bare-metal ASM/Metal, 23 LLM providers & CLIs, MCP 2.0, A2A, OpenAI, Anthropic, persistent memory, and 8b-is projects.">
+<title>Aristotele v0.4.0 — Sovereign OS-Agnostic BeeHive AI Assistant</title>
+<meta name="description" content="Zero-dependency Rust AI assistant with Hermes-style chat sessions, built-in MemPalace + Honcho memory, 6 curated themes, Auto-Detect Local AI, and kolibry bare-metal Metal/ASM acceleration.">
 <style>
 :root{
   --bg:#090b0f;--bg2:#10141c;--card:#141923;--line:#232b3b;
@@ -60,7 +60,7 @@ footer{margin-top:48px;padding:28px 0 42px;border-top:1px solid var(--line);colo
 <body>
 <div class="wrap">
   <nav>
-    <div class="brand"><span class="hex">0x62</span> Aristotele <span class="tag tag-gold">v0.3.0</span></div>
+    <div class="brand"><span class="hex">0x62</span> Aristotele <span class="tag tag-gold">v0.4.0</span></div>
     <div class="nav-links">
       <a href="#install">Install</a>
       <a href="#studio">TUI &amp; WebApp</a>
@@ -94,7 +94,7 @@ footer{margin-top:48px;padding:28px 0 42px;border-top:1px solid var(--line);colo
     </div>
 
     <div class="cta-row">
-      <a class="btn btn-primary" href="https://github.com/8b-is/aristotele/releases/tag/v0.3.0">Download v0.3.0</a>
+      <a class="btn btn-primary" href="https://github.com/8b-is/aristotele/releases/tag/v0.4.0">Download v0.4.0</a>
       <a class="btn btn-ghost" href="https://github.com/8b-is/aristotele">View Source on GitHub</a>
       <a class="btn btn-ghost" href="https://github.com/8b-is/kolibry">kolibry Engine</a>
     </div>
@@ -102,38 +102,38 @@ footer{margin-top:48px;padding:28px 0 42px;border-top:1px solid var(--line);colo
 
   <div class="stats">
     <div class="stat">
-      <div class="num">7.71M / sec</div>
-      <div class="lbl"><code>0x62</code> 64-byte BLAKE3 wire seals on Apple M1 Max (6.49 ms / 50k frames)</div>
+      <div class="num">6 Themes</div>
+      <div class="lbl">Midnight Honey, Daylight Paper, Nordic Frost, Matcha Sage, Sunset Ember &amp; High Contrast</div>
     </div>
     <div class="stat">
-      <div class="num">0.314 µs</div>
-      <div class="lbl"><code>O(1)</code> hash-addressed Engram lookup with base-243 <code>pack5</code> fingerprints</div>
+      <div class="num">MemPalace</div>
+      <div class="lbl">Built-in Wings, Rooms, Drawers, Temporal Knowledge Graph, Tunnels &amp; Agent Diary</div>
     </div>
     <div class="stat">
-      <div class="num">3.33 µs</div>
-      <div class="lbl">Complete <code>F_TOSS</code> 9-step BeeHive deliberation + <code>SPHIST/1</code> WAL commit</div>
+      <div class="num">Honcho</div>
+      <div class="lbl">Dialectic user modeling, auto-learning preferences &amp; multi-session Hermes chat</div>
     </div>
     <div class="stat">
       <div class="num">23 Presets</div>
-      <div class="lbl">Kolibry, Ollama, Osaurus, OpenAI, Anthropic, Gemini, OpenRouter &amp; CLI bridges</div>
+      <div class="lbl">One-click Auto-Detect Local AI, saved keys (<code>0600</code>), OpenAI, Anthropic &amp; CLI bridges</div>
     </div>
   </div>
 
   <section id="studio">
-    <h2>Studio WebApp &amp; 6-Tab Terminal TUI</h2>
-    <p class="sec-sub">Run <code>aristotele app</code> to launch the offline WebApp or <code>aristotele tui</code> for the crisp ANSI terminal dashboard — identical live settings, integrations, and connectors in one zero-dependency binary.</p>
+    <h2>Clean Multi-Session Studio &amp; 6-Tab TUI</h2>
+    <p class="sec-sub">Run <code>aristotele app</code> for the friendly browser Studio (or <code>aristotele tui</code> in any terminal) — built to pass the non-tech barrier on first launch, with Developer Mode telemetry on demand.</p>
     <div class="grid-3">
       <div class="card">
-        <h3>1-Click Providers &amp; Rungs <span class="tag tag-gold">Settings</span></h3>
-        <p>Switch between <code>kolibry</code>, Ollama, Claude, Gemini, OpenRouter, or custom endpoints, adjust <code>policy.json</code>, and mint <code>Rung 0..3</code> witnesses live.</p>
+        <h3>Hermes-Style Chat Sessions <span class="tag tag-gold">New in v0.4</span></h3>
+        <p>Start multiple conversations in the sidebar, pin favorites, rename anytime, and let Aristotele carry context cleanly across turns without raw terminal noise.</p>
       </div>
       <div class="card">
-        <h3>Live Connectors Manager <span class="tag">MCP · HTTP · CLI</span></h3>
-        <p>Toggle, add, remove, and live-test <code>smart-tree</code>, <code>crabcc</code>, <code>smart-vault</code>, <code>RustyNanoKVM</code>, <code>substack-mcp</code>, or custom MCP/webhook targets from <code>connectors.json</code>.</p>
+        <h3>MemPalace + Honcho Built-In <span class="tag">Complete Memory</span></h3>
+        <p>Remember anything naturally as you talk, browse structured Wings &amp; Rooms, track Knowledge Graph facts over time, and edit Markdown notes in one unified Memory Hub.</p>
       </div>
       <div class="card">
-        <h3>Memory &amp; Tool Studio <span class="tag">Hermes Loop</span></h3>
-        <p>Edit <code>MEMORY.md</code> / <code>USER.md</code> / <code>SOUL.md</code>, search skills, promote answers into <code>O(1)</code> Engrams, and invoke capability-gated MCP tools.</p>
+        <h3>Auto-Detect &amp; 6 Themes <span class="tag">Non-Tech Ready</span></h3>
+        <p>Connect running Ollama/LM Studio in 1 click, paste OpenAI/Claude/Gemini keys safely in-app, and pick your favorite dark, light, or high-contrast theme.</p>
       </div>
     </div>
   </section>

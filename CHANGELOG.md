@@ -2,6 +2,20 @@
 
 All notable changes to **Aristotele** are documented in this file.
 
+## [0.4.0] - 2026-11-28
+
+### Added
+- **Hermes-Style Persistent Multi-Session Chat (`sessions.rs`, `/v1/sessions/*`):**
+  - Full conversation history persisted per session in `<home>/sessions/chats/<id>.json` with sidebar switcher, search filter, auto-titling from the first message, rename, pin, and delete.
+  - Multi-turn context forwarded seamlessly to OpenAI-compatible, Anthropic `/v1/messages`, Gemini, and CLI bridges.
+- **Built-In Native MemPalace + Honcho Memory System (`palace.rs`, `/v1/palace/*`, `/v1/honcho/*`):**
+  - **MemPalace (`palace.json`):** Organized spatial memory across **Wings** (`personal`, `projects`, `ideas`, `people`, `knowledge`), **Rooms**, searchable **Drawers** with tags & importance, **Temporal Knowledge Graph** triples with historical invalidation, **Cross-Wing Tunnels**, and **Agent Diary**.
+  - **Honcho (`honcho.json`):** Dialectic user model, customizable assistant personality/tone, pinned peer cards, and automatic transparent memory capture (`"My name is..."`, `"I prefer..."`, `"Remember that..."`).
+  - Added 6 native MCP tools (`palace_search`, `palace_add_drawer`, `palace_kg_query`, `palace_kg_add`, `honcho_profile`, `honcho_remember`).
+- **6 Curated Themes & Non-Technical-First WebApp + TUI:**
+  - Redesigned `WEBAPP_HTML` (`aristotele app` / `GET /`) with 6 instant themes (`Midnight Honey`, `Daylight Paper`, `Nordic Frost`, `Matcha Sage`, `Sunset Ember`, `High Contrast`), warm onboarding cards, Markdown rendering, 1-click **Auto-Detect Local AI**, inline API key saving (`config.json` `0600`), automatic `Rung3ExternalNet` unlock on provider switch, loopback self-call guard (`X-Aristotele-Internal: 1`), and optional **Dev Mode** toggle.
+  - Friendly conversational offline responses replace raw low-level diagnostic output in chat UI, TUI, and `aristotele ask` / `chat` (set `ARISTOTELE_DEV=1` or toggle **Dev Mode** to view witness seals).
+
 ## [0.3.0] - 2026-11-27
 
 ### Added

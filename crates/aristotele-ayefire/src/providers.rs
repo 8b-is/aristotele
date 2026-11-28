@@ -323,28 +323,36 @@ impl ProviderSpec {
         }
     }
 
-    pub fn query(
+    pub fn query(&self, system_context: &str, prompt: &str) -> Result<String, String> {
+        self.query_with_history(system_context, &[], prompt)
+    }
+
+    pub fn query_with_history(
         &self,
         system_context: &str,
+        history: &[(String, String)],
         prompt: &str,
     ) -> Result<String, String> {
-        let combined_prompt = if system_context.trim().is_empty() {
-            prompt.to_string()
-        } else {
-            format!("{system_context}\n\n[User Request]\n{prompt}")
-        };
+        let cli_prompt = format_cli_prompt(system_context, history, prompt);
 
         match self.dialect {
             ProviderDialect::LocalKolibry => {
                 Err("kolibry is in-process local dialect; handled by runtime".to_string())
             }
-            ProviderDialect::CliBridge => query_cli_bridge(&self.base_url, &self.model, &combined_prompt),
+            ProviderDialect::CliBridge => query_cli_bridge(&self.base_url, &self.model, &cli_prompt),
             ProviderDialect::OpenAiCompat => {
                 if self.base_url.starts_with("http://") {
                     let client = CoopOpenAiClient::from_base_url(&self.base_url, self.api_key.clone())?;
-                    client.chat_completion(&self.model, &combined_prompt)
+                    client.chat_completion_messages(&self.model, system_context, history, prompt)
                 } else if self.base_url.starts_with("https://") {
-                    query_https_openai(&self.base_url, self.api_key.as_deref(), &self.model, &combined_prompt)
+                    query_https_openai(
+                        &self.base_url,
+                        self.api_key.as_deref(),
+                        &self.model,
+                        system_context,
+                        history,
+                        prompt,
+                    )
                 } else {
                     Err(format!("unsupported URL scheme for '{}'", self.base_url))
                 }
@@ -354,15 +362,42 @@ impl ProviderSpec {
                 self.api_key.as_deref(),
                 &self.model,
                 system_context,
+                history,
                 prompt,
             ),
             ProviderDialect::GeminiGenerateContent => query_gemini(
                 &self.base_url,
                 self.api_key.as_deref(),
                 &self.model,
-                &combined_prompt,
+                system_context,
+                history,
+                prompt,
             ),
         }
+    }
+}
+
+fn format_cli_prompt(system_context: &str, history: &[(String, String)], prompt: &str) -> String {
+    let mut out = String::new();
+    if !system_context.trim().is_empty() {
+        out.push_str(system_context.trim());
+        out.push_str("\n\n");
+    }
+    if !history.is_empty() {
+        out.push_str("[Recent Conversation]\n");
+        let start = history.len().saturating_sub(8);
+        for (role, text) in &history[start..] {
+            if !text.trim().is_empty() {
+                let tag = if role == "assistant" { "Assistant" } else { "User" };
+                out.push_str(&format!("{tag}: {}\n", text.trim()));
+            }
+        }
+        out.push('\n');
+    }
+    if out.is_empty() {
+        prompt.to_string()
+    } else {
+        format!("{out}[User Request]\n{prompt}")
     }
 }
 
@@ -379,18 +414,27 @@ pub struct ProviderStatus {
 
 /// Probe environment credentials, installed subscription CLIs, and local loopback daemons.
 pub fn detect_available_providers() -> Vec<ProviderStatus> {
+    detect_available_providers_with_keys(&[])
+}
+
+/// Probe providers incorporating API keys persisted inside `config.json`.
+pub fn detect_available_providers_with_keys(saved_keys: &[(String, String)]) -> Vec<ProviderStatus> {
     let mut out = Vec::with_capacity(PROVIDER_PRESETS.len());
     let has_curl = find_binary("curl").is_some();
 
     for p in PROVIDER_PRESETS {
+        let has_saved_key = saved_keys
+            .iter()
+            .any(|(k, v)| k.eq_ignore_ascii_case(p.id) && !v.trim().is_empty());
+
         let (available, detail) = match p.dialect {
-            ProviderDialect::LocalKolibry => (true, "compiled in-process (always ready)".to_string()),
+            ProviderDialect::LocalKolibry => (true, "built-in offline engine (always ready)".to_string()),
             ProviderDialect::CliBridge => {
                 let bin = p.base_url.strip_prefix("cli://").unwrap_or(p.id);
                 if let Some(found) = find_binary(bin) {
-                    (true, format!("binary: {}", found.display()))
+                    (true, format!("CLI ready ({})", found.display()))
                 } else {
-                    (false, format!("missing '{bin}' CLI on PATH"))
+                    (false, format!("'{bin}' CLI not installed"))
                 }
             }
             _ if p.base_url.starts_with("http://127.0.0.1:") => {
@@ -404,23 +448,25 @@ pub fn detect_available_providers() -> Vec<ProviderStatus> {
                 if up {
                     (true, format!("listening at {host_port}"))
                 } else {
-                    (false, format!("not listening on {host_port}"))
+                    (false, format!("not running on {host_port}"))
                 }
             }
             _ => {
                 if !p.api_key_env.is_empty() {
-                    let key_set = std::env::var(p.api_key_env).is_ok_and(|v| !v.is_empty())
+                    let key_set = has_saved_key
+                        || std::env::var(p.api_key_env).is_ok_and(|v| !v.is_empty())
                         || (p.id == "gemini"
                             && std::env::var("GOOGLE_API_KEY").is_ok_and(|v| !v.is_empty()));
                     if key_set && has_curl {
-                        (true, format!("{} set + curl ready", p.api_key_env))
+                        let source = if has_saved_key { "API key saved" } else { p.api_key_env };
+                        (true, format!("{source} — ready"))
                     } else if key_set {
-                        (false, format!("{} set, missing curl binary", p.api_key_env))
+                        (false, "API key saved, missing curl binary".to_string())
                     } else {
-                        (false, format!("set {} to enable", p.api_key_env))
+                        (false, format!("needs API key ({})", p.api_key_env))
                     }
                 } else {
-                    (false, format!("configure URL {} when reachable", p.base_url))
+                    (false, format!("connect URL {}", p.base_url))
                 }
             }
         };
@@ -437,10 +483,56 @@ pub fn detect_available_providers() -> Vec<ProviderStatus> {
     out
 }
 
+/// Auto-detect ready external AI providers (excluding `kolibry` & `osaurus` `:1337` self-port).
+pub fn auto_detect_best_provider(saved_keys: &[(String, String)]) -> Vec<ProviderStatus> {
+    let all = detect_available_providers_with_keys(saved_keys);
+    let priority = [
+        "ollama",
+        "lmstudio",
+        "llamacpp",
+        "vllm",
+        "anthropic",
+        "openai",
+        "gemini",
+        "openrouter",
+        "deepseek",
+        "groq",
+        "cli:claude",
+        "cli:gemini",
+        "cli:codex",
+        "cli:ollama",
+    ];
+    let mut ready = Vec::new();
+    for id in priority {
+        if let Some(s) = all.iter().find(|p| p.id == id && p.available) {
+            ready.push(s.clone());
+        }
+    }
+    for s in all {
+        if s.available
+            && s.id != "kolibry"
+            && s.id != "osaurus"
+            && !ready.iter().any(|r| r.id == s.id)
+        {
+            ready.push(s);
+        }
+    }
+    ready
+}
+
 /// Try a sequence of [`ProviderSpec`] candidates, returning the first successful response and provider ID.
 pub fn query_with_fallback(
     specs: &[ProviderSpec],
     system_context: &str,
+    prompt: &str,
+) -> Result<(String, String), String> {
+    query_with_fallback_history(specs, system_context, &[], prompt)
+}
+
+pub fn query_with_fallback_history(
+    specs: &[ProviderSpec],
+    system_context: &str,
+    history: &[(String, String)],
     prompt: &str,
 ) -> Result<(String, String), String> {
     let mut errors = Vec::new();
@@ -448,7 +540,7 @@ pub fn query_with_fallback(
         if spec.dialect == ProviderDialect::LocalKolibry {
             continue;
         }
-        match spec.query(system_context, prompt) {
+        match spec.query_with_history(system_context, history, prompt) {
             Ok(reply) => return Ok((spec.id.clone(), reply)),
             Err(err) => errors.push(format!("{}: {err}", spec.id)),
         }
@@ -507,18 +599,37 @@ fn query_https_openai(
     base_url: &str,
     api_key: Option<&str>,
     model: &str,
+    system_context: &str,
+    history: &[(String, String)],
     prompt: &str,
 ) -> Result<String, String> {
+    let mut msgs = Vec::new();
+    if !system_context.trim().is_empty() {
+        msgs.push(JsonValue::obj(vec![
+            ("role", JsonValue::Str("system".to_string())),
+            ("content", JsonValue::Str(system_context.to_string())),
+        ]));
+    }
+    for (role, txt) in history {
+        if !txt.trim().is_empty() {
+            msgs.push(JsonValue::obj(vec![
+                (
+                    "role",
+                    JsonValue::Str(if role == "assistant" { "assistant" } else { "user" }.to_string()),
+                ),
+                ("content", JsonValue::Str(txt.clone())),
+            ]));
+        }
+    }
+    msgs.push(JsonValue::obj(vec![
+        ("role", JsonValue::Str("user".to_string())),
+        ("content", JsonValue::Str(prompt.to_string())),
+    ]));
+
     let payload = JsonValue::obj(vec![
         ("model", JsonValue::Str(model.to_string())),
         ("stream", JsonValue::Bool(false)),
-        (
-            "messages",
-            JsonValue::Arr(vec![JsonValue::obj(vec![
-                ("role", JsonValue::Str("user".to_string())),
-                ("content", JsonValue::Str(prompt.to_string())),
-            ])]),
-        ),
+        ("messages", JsonValue::Arr(msgs)),
     ])
     .to_json_string();
 
@@ -555,19 +666,29 @@ fn query_anthropic(
     api_key: Option<&str>,
     model: &str,
     system_context: &str,
+    history: &[(String, String)],
     prompt: &str,
 ) -> Result<String, String> {
     let key = api_key.ok_or_else(|| "missing ANTHROPIC_API_KEY".to_string())?;
+    let mut msgs = Vec::new();
+    for (role, txt) in history {
+        if !txt.trim().is_empty() {
+            let norm = if role == "assistant" { "assistant" } else { "user" };
+            msgs.push(JsonValue::obj(vec![
+                ("role", JsonValue::Str(norm.to_string())),
+                ("content", JsonValue::Str(txt.clone())),
+            ]));
+        }
+    }
+    msgs.push(JsonValue::obj(vec![
+        ("role", JsonValue::Str("user".to_string())),
+        ("content", JsonValue::Str(prompt.to_string())),
+    ]));
+
     let mut fields = vec![
         ("model", JsonValue::Str(model.to_string())),
         ("max_tokens", JsonValue::Int(2048)),
-        (
-            "messages",
-            JsonValue::Arr(vec![JsonValue::obj(vec![
-                ("role", JsonValue::Str("user".to_string())),
-                ("content", JsonValue::Str(prompt.to_string())),
-            ])]),
-        ),
+        ("messages", JsonValue::Arr(msgs)),
     ];
     if !system_context.trim().is_empty() {
         fields.push(("system", JsonValue::Str(system_context.to_string())));
@@ -604,20 +725,52 @@ fn query_gemini(
     base_url: &str,
     api_key: Option<&str>,
     model: &str,
+    system_context: &str,
+    history: &[(String, String)],
     prompt: &str,
 ) -> Result<String, String> {
     let key = api_key.ok_or_else(|| "missing GEMINI_API_KEY or GOOGLE_API_KEY".to_string())?;
-    let payload = JsonValue::obj(vec![(
-        "contents",
-        JsonValue::Arr(vec![JsonValue::obj(vec![(
+    let mut contents = Vec::new();
+    for (role, txt) in history {
+        if !txt.trim().is_empty() {
+            let norm = if role == "assistant" { "model" } else { "user" };
+            contents.push(JsonValue::obj(vec![
+                ("role", JsonValue::Str(norm.to_string())),
+                (
+                    "parts",
+                    JsonValue::Arr(vec![JsonValue::obj(vec![(
+                        "text",
+                        JsonValue::Str(txt.clone()),
+                    )])]),
+                ),
+            ]));
+        }
+    }
+    contents.push(JsonValue::obj(vec![
+        ("role", JsonValue::Str("user".to_string())),
+        (
             "parts",
             JsonValue::Arr(vec![JsonValue::obj(vec![(
                 "text",
                 JsonValue::Str(prompt.to_string()),
             )])]),
-        )])]),
-    )])
-    .to_json_string();
+        ),
+    ]));
+
+    let mut fields = vec![("contents", JsonValue::Arr(contents))];
+    if !system_context.trim().is_empty() {
+        fields.push((
+            "system_instruction",
+            JsonValue::obj(vec![(
+                "parts",
+                JsonValue::Arr(vec![JsonValue::obj(vec![(
+                    "text",
+                    JsonValue::Str(system_context.to_string()),
+                )])]),
+            )]),
+        ));
+    }
+    let payload = JsonValue::obj(fields).to_json_string();
     let url = format!(
         "{}/models/{}:generateContent",
         base_url.trim_end_matches('/'),
