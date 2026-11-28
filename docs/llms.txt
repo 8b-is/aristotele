@@ -8,7 +8,7 @@
 - [Aristotele Studio WebApp](https://aristotele.vaked.dev/studio.html): Live browser Studio with Chrome Gemini Nano, Firebase AI Logic hybrid routing, WebMCP, Skills, and local daemon attach
 - [Complete LLM Context](https://aristotele.vaked.dev/llms-full.txt): Full technical reference, quantization accounting, security non-goals, and attribution notice
 - [Human Setup Checklist](https://aristotele.vaked.dev/HUMAN_SETUP_TODO.md): Firebase Console, App Check, Cloudflare CNAME (`aristotele.vaked.dev`), Chrome Nano, and LAN setup steps
-- [GitHub Repository](https://github.com/8b-is/aristotele): Source code, release binaries, and security policy (`v0.7.1`)
+- [GitHub Repository](https://github.com/8b-is/aristotele): Source code, release binaries, and security policy (`v0.8.0`)
 
 ## Core Capabilities
 
@@ -21,8 +21,8 @@
 ## Machine-Readable Endpoints
 
 - `GET /manifest.webmanifest`: PWA manifest & app icon pack
-- `GET /.well-known/agent.json`: A2A Agent Card (`v0.7.1`)
-- `GET /.well-known/mcp.json`: Model Context Protocol manifest (`2025-03-26`, `v0.7.1`)
+- `GET /.well-known/agent.json`: A2A Agent Card (`v0.8.0`)
+- `GET /.well-known/mcp.json`: Model Context Protocol manifest (`2025-03-26`, `v0.8.0`)
 - `GET /.well-known/ai-plugin.json`: OpenAI/Assistant plugin descriptor
 - `GET /.well-known/security.txt`: Security disclosure policy (`RFC 9116`)
-- `GET /skills/index.json`: Six built-in workflow skills (`v0.7.1`)
+- `GET /skills/index.json`: Six built-in workflow skills (`v0.8.0`)

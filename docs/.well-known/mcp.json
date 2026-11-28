@@ -2,7 +2,7 @@
   "protocolVersion": "2025-03-26",
   "serverInfo": {
     "name": "aristotele-studio",
-    "version": "0.7.1",
+    "version": "0.8.0",
     "homepage": "https://aristotele.vaked.dev"
   },
   "capabilities": {

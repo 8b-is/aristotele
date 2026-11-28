@@ -6,7 +6,7 @@
     "organization": "8b-is",
     "url": "https://github.com/8b-is/aristotele"
   },
-  "version": "0.7.1",
+  "version": "0.8.0",
   "documentationUrl": "https://aristotele.vaked.dev/llms.txt",
   "capabilities": {
     "streaming": true,

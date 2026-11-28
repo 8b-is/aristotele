@@ -1,7 +1,7 @@
-# Aristotele `v0.7.1` — Hybrid AI Studio, Ternary Kernels & Hardened Local Runtime
+# Aristotele `v0.8.0` — Hybrid AI Studio, Ternary Kernels & Hardened Local Runtime
 
 [![CI](https://github.com/8b-is/aristotele/actions/workflows/ci.yml/badge.svg)](https://github.com/8b-is/aristotele/actions/workflows/ci.yml)
-[![Release](https://github.com/8b-is/aristotele/actions/workflows/release.yml/badge.svg)](https://github.com/8b-is/aristotele/releases/tag/v0.7.1)
+[![Release](https://github.com/8b-is/aristotele/actions/workflows/release.yml/badge.svg)](https://github.com/8b-is/aristotele/releases/tag/v0.8.0)
 [![Pages](https://img.shields.io/badge/Site-8b--is.github.io%2Faristotele-f3c247.svg)](https://8b-is.github.io/aristotele/)
 [![Live Studio](https://img.shields.io/badge/Live_Hybrid_Studio-Try_Online-3bd6c6.svg)](https://8b-is.github.io/aristotele/studio.html)
 [![Security](https://img.shields.io/badge/Security-SEC--01_to_SEC--07_Audited-3bd6c6.svg)](SECURITY.md)
@@ -193,7 +193,7 @@ RUSTFLAGS="" cargo check --target aarch64-unknown-linux-musl --workspace
 RUSTFLAGS="" cargo check --target x86_64-apple-darwin --workspace
 ```
 
-## Website, WebMCP, LAN & Hugging Face Catalog (`v0.7.1`)
+## Website, WebMCP, LAN & Hugging Face Catalog (`v0.8.0`)
 
 - **Website & Discovery (`aristotele.vaked.dev`):** [docs/index.html](docs/index.html), [docs/studio.html](docs/studio.html), [docs/manifest.webmanifest](docs/manifest.webmanifest), icon pack (`docs/icons/`), [`llms.txt`](docs/llms.txt), [`llms-full.txt`](docs/llms-full.txt), [`robots.txt`](docs/robots.txt), [`sitemap.xml`](docs/sitemap.xml), and `.well-known/{agent.json,mcp.json,ai-plugin.json,security.txt}`.
 - **Firebase AI Logic Upgrades:** Supports `GoogleAIBackend` & canonical `AgentPlatformBackend` (`agent_platform`), full multimodal inputs (`Image/PDF/Audio/Video`), Google Search Grounding (`googleSearch`), and browser WebMCP function calling (`window.AristoteleWebMCP` / `navigator.modelContext`).

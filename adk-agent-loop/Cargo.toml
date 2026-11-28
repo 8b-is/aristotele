@@ -1,6 +1,6 @@
 [package]
 name = "aristotele-adk-loop"
-version = "0.7.1"
+version = "0.8.0"
 edition = "2024"
 license = "Apache-2.0"
 description = "ADK-Rust (zavora-ai/adk-rust) behind-the-scenes agentic loop runtime for Aristotele"
