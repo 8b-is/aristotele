@@ -211,7 +211,34 @@ Synthesized by **Aristotele HIVE-RL** under `Originist` (`g = 0`) + `Archivist` 
         let skill_path = out_dir.join("SKILL.md");
         fs::write(&skill_path, skill_md)?;
 
+        // Also emit ShareGPT / Atropos / Megatron-Core compatible JSONL trajectory (`origin_gen: 0` only).
+        let traj_path = out_dir.join("trajectories.jsonl");
+        let seal_hex = hex_encode(&parent_sphist);
+        let traj_line = format!(
+            "{{\"origin_gen\":0,\"witness_seal\":\"{seal_hex}\",\"skill\":\"{}\",\"conversations\":[{{\"from\":\"human\",\"value\":\"{}\"}},{{\"from\":\"gpt\",\"value\":\"{}\"}}]}}\n",
+            escape_json_str(skill_name),
+            escape_json_str(skill_name),
+            escape_json_str(&trace.compacted_text),
+        );
+        fs::write(&traj_path, traj_line)?;
+
         Ok((skill_path, capsule_path))
+    }
+
+    fn escape_json_str(s: &str) -> String {
+        let mut out = String::with_capacity(s.len());
+        for ch in s.chars() {
+            match ch {
+                '"' => out.push_str("\\\""),
+                '\\' => out.push_str("\\\\"),
+                '\n' => out.push_str("\\n"),
+                '\r' => out.push_str("\\r"),
+                '\t' => out.push_str("\\t"),
+                c if (c as u32) < 0x20 => {}
+                c => out.push(c),
+            }
+        }
+        out
     }
 
     fn hex_encode(bytes: &[u8]) -> String {

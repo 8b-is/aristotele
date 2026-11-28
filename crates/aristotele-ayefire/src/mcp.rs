@@ -45,7 +45,7 @@ pub fn handle_mcp_request(runtime: &AristoteleRuntime, req: &JsonValue) -> Optio
                     "serverInfo",
                     JsonValue::obj(vec![
                         ("name", JsonValue::Str("aristotele".to_string())),
-                        ("version", JsonValue::Str("0.1.0".to_string())),
+                        ("version", JsonValue::Str(env!("CARGO_PKG_VERSION").to_string())),
                     ]),
                 ),
             ]),
@@ -125,6 +125,21 @@ pub fn handle_mcp_request(runtime: &AristoteleRuntime, req: &JsonValue) -> Optio
                     ("name", JsonValue::Str("O(1) Engram Table".to_string())),
                     ("mimeType", JsonValue::Str("application/json".to_string())),
                 ]),
+                JsonValue::obj(vec![
+                    ("uri", JsonValue::Str("memory://MEMORY.md".to_string())),
+                    ("name", JsonValue::Str("Default Persistent Memory".to_string())),
+                    ("mimeType", JsonValue::Str("text/markdown".to_string())),
+                ]),
+                JsonValue::obj(vec![
+                    ("uri", JsonValue::Str("memory://USER.md".to_string())),
+                    ("name", JsonValue::Str("User Profile".to_string())),
+                    ("mimeType", JsonValue::Str("text/markdown".to_string())),
+                ]),
+                JsonValue::obj(vec![
+                    ("uri", JsonValue::Str("memory://SOUL.md".to_string())),
+                    ("name", JsonValue::Str("Aristotele Identity".to_string())),
+                    ("mimeType", JsonValue::Str("text/markdown".to_string())),
+                ]),
             ]);
             rpc_ok(req_id, JsonValue::obj(vec![("resources", resources)]))
         }
@@ -175,6 +190,23 @@ pub fn handle_mcp_request(runtime: &AristoteleRuntime, req: &JsonValue) -> Optio
                             ])]),
                         )]),
                     )
+                }
+                "memory://MEMORY.md" | "memory://USER.md" | "memory://SOUL.md" => {
+                    let doc = uri.trim_start_matches("memory://");
+                    match runtime.read_memory_doc(doc) {
+                        Ok(txt) => rpc_ok(
+                            req_id,
+                            JsonValue::obj(vec![(
+                                "contents",
+                                JsonValue::Arr(vec![JsonValue::obj(vec![
+                                    ("uri", JsonValue::Str(uri.to_string())),
+                                    ("mimeType", JsonValue::Str("text/markdown".to_string())),
+                                    ("text", JsonValue::Str(txt)),
+                                ])]),
+                            )]),
+                        ),
+                        Err(e) => rpc_error(req_id, -32000, &e),
+                    }
                 }
                 _ => rpc_error(req_id, -32602, &format!("unknown resource URI '{uri}'")),
             }

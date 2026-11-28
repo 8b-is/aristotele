@@ -1,9 +1,11 @@
 //! OS-agnostic HTTP/1.1 daemon exposing OpenAI (`/v1/chat/completions`, `/v1/models`),
 //! MCP (`/mcp`), `SPHIST/1` (`/v1/sphist`), and Engram (`/v1/engram`) routes.
 
+use crate::ecosystem::probe_ecosystem;
 use crate::http::{HttpRequest, HttpResponse, format_openai_sse_chunks, read_http_request};
 use crate::json::JsonValue;
 use crate::mcp::handle_mcp_request;
+use crate::providers::detect_available_providers;
 use crate::runtime::{AristoteleRuntime, epoch_secs, hex_encode};
 use aristotele_spherepop::CapabilityRung;
 use std::io;
@@ -101,6 +103,7 @@ pub fn route_request(runtime: &AristoteleRuntime, req: &HttpRequest) -> HttpResp
     }
 
     match (req.method.as_str(), req.path.as_str()) {
+        ("GET", "/") => HttpResponse::html(200, CONSOLE_HTML),
         ("GET", "/health") => {
             let hw = AristoteleRuntime::hardware_profile();
             let sum = runtime.sphist_summary();
@@ -113,11 +116,13 @@ pub fn route_request(runtime: &AristoteleRuntime, req: &HttpRequest) -> HttpResp
                 &JsonValue::obj(vec![
                     ("status", JsonValue::Str("ok".to_string())),
                     ("assistant", JsonValue::Str("aristotele".to_string())),
+                    ("version", JsonValue::Str(env!("CARGO_PKG_VERSION").to_string())),
                     ("os", JsonValue::Str(hw.os.to_string())),
                     ("arch", JsonValue::Str(hw.arch.to_string())),
                     ("cpu_isa", JsonValue::Str(hw.cpu_isa.to_string())),
                     ("gpu_backend", JsonValue::Str(hw.gpu_backend.to_string())),
                     ("metal_active", JsonValue::Bool(hw.metal_active)),
+                    ("memory_ready", JsonValue::Bool(runtime.has_memory_store())),
                     ("sphist_events", JsonValue::Int(events)),
                     ("audit_head", JsonValue::Str(head)),
                     ("engrams", JsonValue::Int(runtime.engram_count() as i64)),
@@ -146,7 +151,15 @@ pub fn route_request(runtime: &AristoteleRuntime, req: &HttpRequest) -> HttpResp
             ]),
         ),
         ("POST", "/v1/chat/completions") => handle_openai_chat(runtime, &req.body),
+        ("POST", "/v1/messages") => handle_anthropic_messages(runtime, &req.body),
         ("POST", "/mcp") => handle_http_mcp(runtime, &req.body),
+        ("GET", "/.well-known/agent.json") => handle_a2a_agent_card(runtime),
+        ("POST", "/a2a") => handle_a2a_task(runtime, &req.body),
+        ("POST", "/v1/webhook") => handle_webhook(runtime, &req.body),
+        ("GET", "/v1/providers") => handle_providers_list(),
+        ("GET", "/v1/ecosystem") => handle_ecosystem_list(),
+        ("GET", "/v1/memory") => handle_memory_get(runtime),
+        ("POST", "/v1/memory") => handle_memory_post(runtime, &req.body),
         ("GET", "/v1/sphist") => match runtime.sphist_summary() {
             Ok(sum) => HttpResponse::json(
                 200,
@@ -348,6 +361,341 @@ fn error_json(status: u16, msg: &str) -> HttpResponse {
     )
 }
 
+fn handle_anthropic_messages(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let raw = match std::str::from_utf8(body) {
+        Ok(s) => s,
+        Err(_) => return error_json(400, "request body must be UTF-8 JSON"),
+    };
+    let parsed = match JsonValue::parse(raw) {
+        Ok(v) => v,
+        Err(e) => return error_json(400, &format!("invalid JSON: {e}")),
+    };
+    let model = parsed
+        .get("model")
+        .and_then(|m| m.as_str())
+        .unwrap_or("aristotele-beehive");
+    let prompt = extract_prompt_from_messages(&parsed).unwrap_or_default();
+    if prompt.is_empty() {
+        return error_json(400, "missing non-empty messages[].content");
+    }
+    match runtime.handle_chat(&prompt, None) {
+        Ok(turn) => {
+            let msg_id = format!("msg_{}", hex_encode(&turn.frame.witness_seal[..8]));
+            HttpResponse::json(
+                200,
+                &JsonValue::obj(vec![
+                    ("id", JsonValue::Str(msg_id)),
+                    ("type", JsonValue::Str("message".to_string())),
+                    ("role", JsonValue::Str("assistant".to_string())),
+                    ("model", JsonValue::Str(model.to_string())),
+                    (
+                        "content",
+                        JsonValue::Arr(vec![JsonValue::obj(vec![
+                            ("type", JsonValue::Str("text".to_string())),
+                            ("text", JsonValue::Str(turn.reply)),
+                        ])]),
+                    ),
+                    ("stop_reason", JsonValue::Str("end_turn".to_string())),
+                    (
+                        "usage",
+                        JsonValue::obj(vec![
+                            ("input_tokens", JsonValue::Int((prompt.len() / 4).max(1) as i64)),
+                            ("output_tokens", JsonValue::Int(64)),
+                        ]),
+                    ),
+                ]),
+            )
+            .with_header("X-Aristotele-Sphist-Head", hex_encode(&turn.audit_head))
+            .with_header(
+                "X-Aristotele-Witness",
+                hex_encode(&turn.frame.witness_seal),
+            )
+        }
+        Err(e) => error_json(500, &e),
+    }
+}
+
+fn handle_a2a_agent_card(runtime: &AristoteleRuntime) -> HttpResponse {
+    let hw = AristoteleRuntime::hardware_profile();
+    HttpResponse::json(
+        200,
+        &JsonValue::obj(vec![
+            ("name", JsonValue::Str("Aristotele Sovereign BeeHive".to_string())),
+            ("version", JsonValue::Str(env!("CARGO_PKG_VERSION").to_string())),
+            (
+                "description",
+                JsonValue::Str(
+                    "OS-agnostic zero-dep Rust Sovereign Assistant powered by kolibry, SPHIST/1 0x62 witnesses, F_TOSS BeeHive routing, and persistent default memory."
+                        .to_string(),
+                ),
+            ),
+            (
+                "capabilities",
+                JsonValue::obj(vec![
+                    ("streaming", JsonValue::Bool(true)),
+                    ("mcp", JsonValue::Bool(true)),
+                    ("openaiCompat", JsonValue::Bool(true)),
+                    ("anthropicMessages", JsonValue::Bool(true)),
+                    ("sphistWitness", JsonValue::Bool(true)),
+                ]),
+            ),
+            (
+                "runtime",
+                JsonValue::obj(vec![
+                    ("os", JsonValue::Str(hw.os.to_string())),
+                    ("arch", JsonValue::Str(hw.arch.to_string())),
+                    ("cpuIsa", JsonValue::Str(hw.cpu_isa.to_string())),
+                    ("gpuBackend", JsonValue::Str(hw.gpu_backend.to_string())),
+                    ("engrams", JsonValue::Int(runtime.engram_count() as i64)),
+                ]),
+            ),
+        ]),
+    )
+}
+
+fn handle_a2a_task(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let raw = match std::str::from_utf8(body) {
+        Ok(s) => s,
+        Err(_) => return error_json(400, "A2A payload must be UTF-8 JSON"),
+    };
+    let parsed = match JsonValue::parse(raw) {
+        Ok(v) => v,
+        Err(e) => return error_json(400, &format!("invalid A2A JSON: {e}")),
+    };
+    let rpc_id = parsed.get("id").cloned().unwrap_or(JsonValue::Int(1));
+    let prompt = parsed
+        .get("params")
+        .and_then(|p| p.get("message"))
+        .and_then(|m| m.get("parts"))
+        .and_then(|ps| ps.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|p0| p0.get("text"))
+        .and_then(|t| t.as_str())
+        .or_else(|| parsed.get("prompt").and_then(|p| p.as_str()))
+        .unwrap_or("");
+    if prompt.is_empty() {
+        return error_json(400, "missing A2A params.message.parts[0].text or prompt");
+    }
+    match runtime.handle_chat(prompt, None) {
+        Ok(turn) => HttpResponse::json(
+            200,
+            &JsonValue::obj(vec![
+                ("jsonrpc", JsonValue::Str("2.0".to_string())),
+                ("id", rpc_id),
+                (
+                    "result",
+                    JsonValue::obj(vec![
+                        (
+                            "id",
+                            JsonValue::Str(format!("task_{}", hex_encode(&turn.frame.witness_seal[..8]))),
+                        ),
+                        (
+                            "status",
+                            JsonValue::obj(vec![("state", JsonValue::Str("completed".to_string()))]),
+                        ),
+                        (
+                            "artifacts",
+                            JsonValue::Arr(vec![JsonValue::obj(vec![(
+                                "parts",
+                                JsonValue::Arr(vec![JsonValue::obj(vec![
+                                    ("type", JsonValue::Str("text".to_string())),
+                                    ("text", JsonValue::Str(turn.reply)),
+                                ])]),
+                            )])]),
+                        ),
+                        (
+                            "witness_seal",
+                            JsonValue::Str(hex_encode(&turn.frame.witness_seal)),
+                        ),
+                    ]),
+                ),
+            ]),
+        ),
+        Err(e) => error_json(500, &e),
+    }
+}
+
+fn handle_webhook(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let raw = match std::str::from_utf8(body) {
+        Ok(s) => s,
+        Err(_) => return error_json(400, "webhook body must be UTF-8 JSON"),
+    };
+    let parsed = match JsonValue::parse(raw) {
+        Ok(v) => v,
+        Err(e) => return error_json(400, &format!("invalid webhook JSON: {e}")),
+    };
+    let text = parsed
+        .get("text")
+        .and_then(|v| v.as_str())
+        .or_else(|| parsed.get("content").and_then(|v| v.as_str()))
+        .or_else(|| {
+            parsed
+                .get("message")
+                .and_then(|m| m.get("text"))
+                .and_then(|v| v.as_str())
+        })
+        .unwrap_or("");
+    if text.is_empty() {
+        return error_json(400, "missing webhook text/content/message.text");
+    }
+    match runtime.handle_chat(text, None) {
+        Ok(turn) => HttpResponse::json(
+            200,
+            &JsonValue::obj(vec![
+                ("ok", JsonValue::Bool(true)),
+                ("reply", JsonValue::Str(turn.reply)),
+                ("provider", JsonValue::Str(turn.provider_used)),
+                ("audit_head", JsonValue::Str(hex_encode(&turn.audit_head))),
+                (
+                    "witness_seal",
+                    JsonValue::Str(hex_encode(&turn.frame.witness_seal)),
+                ),
+            ]),
+        ),
+        Err(e) => error_json(500, &e),
+    }
+}
+
+fn handle_providers_list() -> HttpResponse {
+    let items: Vec<JsonValue> = detect_available_providers()
+        .into_iter()
+        .map(|p| {
+            JsonValue::obj(vec![
+                ("id", JsonValue::Str(p.id.to_string())),
+                ("name", JsonValue::Str(p.display_name.to_string())),
+                ("dialect", JsonValue::Str(p.dialect.to_string())),
+                ("base_url", JsonValue::Str(p.base_url.to_string())),
+                ("default_model", JsonValue::Str(p.default_model.to_string())),
+                ("available", JsonValue::Bool(p.available)),
+                ("detail", JsonValue::Str(p.detail)),
+            ])
+        })
+        .collect();
+    HttpResponse::json(200, &JsonValue::obj(vec![("providers", JsonValue::Arr(items))]))
+}
+
+fn handle_ecosystem_list() -> HttpResponse {
+    let items: Vec<JsonValue> = probe_ecosystem()
+        .into_iter()
+        .map(|e| {
+            JsonValue::obj(vec![
+                ("name", JsonValue::Str(e.name.to_string())),
+                ("repo", JsonValue::Str(e.repo.to_string())),
+                ("role", JsonValue::Str(e.role.to_string())),
+                ("wire_mode", JsonValue::Str(e.wire_mode.to_string())),
+                ("in_process", JsonValue::Bool(e.in_process)),
+                (
+                    "binary",
+                    match e.detected_binary {
+                        Some(p) => JsonValue::Str(p.display().to_string()),
+                        None => JsonValue::Null,
+                    },
+                ),
+                ("mcp_hint", JsonValue::Str(e.mcp_hint.to_string())),
+            ])
+        })
+        .collect();
+    HttpResponse::json(200, &JsonValue::obj(vec![("ecosystem", JsonValue::Arr(items))]))
+}
+
+fn handle_memory_get(runtime: &AristoteleRuntime) -> HttpResponse {
+    match runtime.read_memory_doc("MEMORY.md") {
+        Ok(content) => HttpResponse::json(
+            200,
+            &JsonValue::obj(vec![
+                ("configured", JsonValue::Bool(true)),
+                ("doc", JsonValue::Str("MEMORY.md".to_string())),
+                ("content", JsonValue::Str(content)),
+            ]),
+        ),
+        Err(_) => HttpResponse::json(
+            200,
+            &JsonValue::obj(vec![
+                ("configured", JsonValue::Bool(false)),
+                ("content", JsonValue::Str(String::new())),
+            ]),
+        ),
+    }
+}
+
+fn handle_memory_post(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let raw = match std::str::from_utf8(body) {
+        Ok(s) => s,
+        Err(_) => return error_json(400, "body must be UTF-8 JSON"),
+    };
+    let parsed = match JsonValue::parse(raw) {
+        Ok(v) => v,
+        Err(e) => return error_json(400, &format!("invalid JSON: {e}")),
+    };
+    let section = parsed
+        .get("section")
+        .and_then(|v| v.as_str())
+        .unwrap_or("Verified Insights");
+    let Some(note) = parsed.get("note").and_then(|v| v.as_str()) else {
+        return error_json(400, "missing 'note'");
+    };
+    match runtime.append_memory_note(section, note) {
+        Ok(path) => HttpResponse::json(
+            200,
+            &JsonValue::obj(vec![
+                ("ok", JsonValue::Bool(true)),
+                ("path", JsonValue::Str(path.display().to_string())),
+            ]),
+        ),
+        Err(e) => error_json(400, &e),
+    }
+}
+
+const CONSOLE_HTML: &str = r##"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aristotele — Sovereign BeeHive Console</title>
+<style>
+body{margin:0;font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:#0d0e11;color:#eef0f4;padding:24px;max-width:980px;margin-inline:auto}
+h1{color:#f5c542;margin:0 0 8px} .sub{color:#9ca3af;margin-bottom:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-bottom:20px}
+.card{background:#16181d;border:1px solid #262933;border-radius:10px;padding:14px}
+textarea,button{font:inherit;border-radius:8px;border:1px solid #303441;background:#101216;color:#eef0f4;padding:10px}
+button{background:#f5c542;color:#0d0e11;font-weight:700;cursor:pointer;border:none}
+pre{white-space:pre-wrap;background:#101216;border:1px solid #262933;border-radius:8px;padding:12px;max-height:360px;overflow:auto}
+</style>
+</head>
+<body>
+<h1>Aristotele Sovereign BeeHive</h1>
+<div class="sub">Zero-dep Rust · kolibry ASM/Metal · SPHIST/1 0x62 Witnesses · OpenAI + Anthropic + MCP + A2A</div>
+<div class="grid">
+  <div class="card"><strong>Node Health</strong><pre id="health">loading...</pre></div>
+  <div class="card"><strong>Providers</strong><pre id="providers">loading...</pre></div>
+</div>
+<div class="card">
+  <strong>Ask Aristotele</strong>
+  <div style="display:flex;gap:8px;margin-top:8px">
+    <textarea id="prompt" rows="2" style="flex:1" placeholder="Ask about workspace, run kolibry_eval, or query connected LLMs..."></textarea>
+    <button onclick="sendChat()">Send</button>
+  </div>
+  <pre id="out" style="margin-top:10px">Ready.</pre>
+</div>
+<script>
+async function refresh(){
+  const h=await fetch('/health').then(r=>r.json());
+  document.getElementById('health').textContent=JSON.stringify(h,null,2);
+  const p=await fetch('/v1/providers').then(r=>r.json());
+  const ready=p.providers.filter(x=>x.available).map(x=>x.id+' ('+x.dialect+')');
+  document.getElementById('providers').textContent='Available ('+ready.length+'/'+p.providers.length+'):\n'+ready.join('\n');
+}
+async function sendChat(){
+  const p=document.getElementById('prompt').value;
+  const r=await fetch('/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'aristotele-beehive',messages:[{role:'user',content:p}]})}).then(r=>r.json());
+  document.getElementById('out').textContent=JSON.stringify(r,null,2);
+  refresh();
+}
+refresh();
+</script>
+</body>
+</html>
+"##;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -462,28 +810,76 @@ mod tests {
         assert!(hit_chat.contains("\"engram_hit\":true"));
         assert!(hit_chat.contains("0x62 Spherepop/wupz witness"));
 
+        // 4b. Web Console, Anthropic /v1/messages, A2A /.well-known/agent.json + /a2a, providers, ecosystem, webhook
+        let console = http_exchange(addr, "GET", "/", None);
+        assert!(console.contains("Aristotele Sovereign BeeHive"));
+
+        let anth = http_exchange(
+            addr,
+            "POST",
+            "/v1/messages",
+            Some(r#"{"model":"claude-sonnet-4","max_tokens":128,"messages":[{"role":"user","content":"What is gate magic?"}]}"#),
+        );
+        assert!(anth.contains("\"type\":\"message\""));
+        assert!(anth.contains("0x62 Spherepop/wupz witness"));
+
+        let card = http_exchange(addr, "GET", "/.well-known/agent.json", None);
+        assert!(card.contains("\"anthropicMessages\":true"));
+
+        let a2a = http_exchange(
+            addr,
+            "POST",
+            "/a2a",
+            Some(r#"{"jsonrpc":"2.0","id":7,"method":"tasks/send","params":{"message":{"parts":[{"type":"text","text":"verify status"}]}}}"#),
+        );
+        assert!(a2a.contains("\"state\":\"completed\""));
+
+        let prov = http_exchange(addr, "GET", "/v1/providers", None);
+        assert!(prov.contains("\"kolibry\""));
+
+        let eco = http_exchange(addr, "GET", "/v1/ecosystem", None);
+        assert!(eco.contains("\"smart-tree\""));
+
+        let hook = http_exchange(
+            addr,
+            "POST",
+            "/v1/webhook",
+            Some(r#"{"text":"What is gate magic?"}"#),
+        );
+        assert!(hook.contains("\"ok\":true"));
+
         srv.stop();
 
-        // 5. Persistent WAL round-trip including both Collapse and REFUSE events.
-        let wal_path =
-            std::env::temp_dir().join(format!("aristotele_ayefire_wal_{}.wal", std::process::id()));
-        let _ = std::fs::remove_file(&wal_path);
+        // 5. Persistent WAL round-trip + default memory dir + multi-session hydrate resume.
+        let tmp_home =
+            std::env::temp_dir().join(format!("aristotele_ayefire_home_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp_home);
+        let wal_path = tmp_home.join("sessions").join("default.wal");
         let mut cfg = RuntimeConfig::for_workspace(
             std::env::current_dir().unwrap(),
             CapabilityRung::Rung1WorkspaceRead,
         );
+        cfg.home_dir = Some(tmp_home.clone());
         cfg.wal_path = Some(wal_path.clone());
-        let wal_rt = AristoteleRuntime::open(cfg).unwrap();
-        let _ = wal_rt.handle_chat("verify wal session", None).unwrap();
-        let refused_tool = wal_rt
-            .invoke_tool("run_command", &JsonValue::obj(vec![]), None)
-            .unwrap();
-        assert!(!refused_tool.allowed);
-        let (wal_entries, wal_sum) =
-            crate::runtime::audit_wal_file(&wal_path, &wal_rt.secret_key()).unwrap();
-        assert_eq!(wal_entries.len(), 4);
-        assert_eq!(wal_sum.refused_ops, 1);
-        assert_eq!(wal_sum.collapse_count, 1);
-        let _ = std::fs::remove_file(&wal_path);
+        {
+            let wal_rt = AristoteleRuntime::open(cfg.clone()).unwrap();
+            assert!(wal_rt.has_memory_store());
+            let _ = wal_rt.handle_chat("verify wal session", None).unwrap();
+            let refused_tool = wal_rt
+                .invoke_tool("run_command", &JsonValue::obj(vec![]), None)
+                .unwrap();
+            assert!(!refused_tool.allowed);
+        }
+        // Reopen same home + WAL to verify monotonic sequence continuation.
+        {
+            let resumed = AristoteleRuntime::open(cfg).unwrap();
+            let _ = resumed.handle_chat("second session turn", None).unwrap();
+            let (wal_entries, wal_sum) =
+                crate::runtime::audit_wal_file(&wal_path, &resumed.secret_key()).unwrap();
+            assert_eq!(wal_entries.len(), 7);
+            assert_eq!(wal_sum.refused_ops, 1);
+            assert_eq!(wal_sum.collapse_count, 2);
+        }
+        let _ = std::fs::remove_dir_all(&tmp_home);
     }
 }

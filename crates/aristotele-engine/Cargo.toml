@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-kolibry-core = { path = "../../../kolibry/crates/kolibry-core" }
-kolibry-asm = { path = "../../../kolibry/crates/kolibry-asm" }
-kolibry-gguf = { path = "../../../kolibry/crates/kolibry-gguf" }
-kolibry-gpu = { path = "../../../kolibry/crates/kolibry-gpu", features = ["std"] }
+kolibry-core = { git = "https://github.com/8b-is/kolibry", rev = "76a4a49ae69f3ffbf12c9b6e32eb87ae2319bf66" }
+kolibry-asm = { git = "https://github.com/8b-is/kolibry", rev = "76a4a49ae69f3ffbf12c9b6e32eb87ae2319bf66" }
+kolibry-gguf = { git = "https://github.com/8b-is/kolibry", rev = "76a4a49ae69f3ffbf12c9b6e32eb87ae2319bf66" }
+kolibry-gpu = { git = "https://github.com/8b-is/kolibry", rev = "76a4a49ae69f3ffbf12c9b6e32eb87ae2319bf66", features = ["std"] }

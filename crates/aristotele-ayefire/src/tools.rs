@@ -1,7 +1,9 @@
 //! OS-agnostic jailed workspace tools executed only behind `honest-auth` capability rungs.
 
-use crate::http::CoopOpenAiClient;
+use crate::ecosystem::probe_ecosystem;
 use crate::json::JsonValue;
+use crate::memory::{MemoryStore, PolicyConfig};
+use crate::providers::{ProviderSpec, detect_available_providers, find_binary};
 use aristotele_engine::KolibryEngine;
 use aristotele_spherepop::CapabilityRung;
 use std::fs;
@@ -37,6 +39,36 @@ pub const BUILTIN_TOOLS: &[ToolSpec] = &[
         input_schema_json: r#"{"type":"object","properties":{}}"#,
     },
     ToolSpec {
+        name: "memory_read",
+        description: "Read default persistent memory documents (MEMORY.md, USER.md, or SOUL.md).",
+        required_rung: CapabilityRung::Rung0ReadOnly,
+        input_schema_json: r#"{"type":"object","properties":{"doc":{"type":"string"}}}"#,
+    },
+    ToolSpec {
+        name: "memory_search",
+        description: "Search persistent memory docs and synthesized SKILL.md cards.",
+        required_rung: CapabilityRung::Rung0ReadOnly,
+        input_schema_json: r#"{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}"#,
+    },
+    ToolSpec {
+        name: "providers_status",
+        description: "Report all supported local, LAN, cloud HTTPS, and CLI subscription providers.",
+        required_rung: CapabilityRung::Rung0ReadOnly,
+        input_schema_json: r#"{"type":"object","properties":{}}"#,
+    },
+    ToolSpec {
+        name: "ecosystem_probe",
+        description: "Inspect wired 8b-is projects (kolibry, ospop, smart-tree, smart-vault, crabcc, RustyNanoKVM, etc.).",
+        required_rung: CapabilityRung::Rung0ReadOnly,
+        input_schema_json: r#"{"type":"object","properties":{}}"#,
+    },
+    ToolSpec {
+        name: "memory_write",
+        description: "Append a timestamped insight to persistent MEMORY.md.",
+        required_rung: CapabilityRung::Rung1WorkspaceRead,
+        input_schema_json: r#"{"type":"object","properties":{"section":{"type":"string"},"note":{"type":"string"}},"required":["note"]}"#,
+    },
+    ToolSpec {
         name: "workspace_tree",
         description: "List compact depth-limited files inside the jailed workspace directory.",
         required_rung: CapabilityRung::Rung1WorkspaceRead,
@@ -67,16 +99,22 @@ pub const BUILTIN_TOOLS: &[ToolSpec] = &[
         input_schema_json: r#"{"type":"object","properties":{"rows":{"type":"integer"},"cols":{"type":"integer"}}}"#,
     },
     ToolSpec {
+        name: "crabcc_query",
+        description: "Query workspace code symbols via 8b-is/crabcc fast symbol index if installed.",
+        required_rung: CapabilityRung::Rung2ToolExec,
+        input_schema_json: r#"{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}"#,
+    },
+    ToolSpec {
         name: "run_command",
-        description: "Execute an explicit program + args array inside workspace (no shell injection).",
+        description: "Execute a policy-checked program + args array inside workspace (no shell injection).",
         required_rung: CapabilityRung::Rung2ToolExec,
         input_schema_json: r#"{"type":"object","properties":{"program":{"type":"string"},"args":{"type":"array","items":{"type":"string"}}},"required":["program"]}"#,
     },
     ToolSpec {
         name: "coop_llm_query",
-        description: "Send a prompt to the configured OpenAI-compatible co-op model (Gemma / LL / Ollama / Osaurus).",
+        description: "Query any configured provider (OpenAI, Anthropic, Gemini, Ollama, Osaurus, OpenRouter, CLI bridges).",
         required_rung: CapabilityRung::Rung3ExternalNet,
-        input_schema_json: r#"{"type":"object","properties":{"prompt":{"type":"string"},"model":{"type":"string"}},"required":["prompt"]}"#,
+        input_schema_json: r#"{"type":"object","properties":{"prompt":{"type":"string"},"provider":{"type":"string"},"model":{"type":"string"}},"required":["prompt"]}"#,
     },
 ];
 
@@ -90,6 +128,8 @@ pub struct ToolRuntime {
     pub coop_base_url: Option<String>,
     pub coop_model: Option<String>,
     pub coop_api_key: Option<String>,
+    pub memory: Option<MemoryStore>,
+    pub policy: PolicyConfig,
 }
 
 /// Resolve a user-supplied path strictly within `workspace_root`, blocking `..` escapes.
@@ -246,11 +286,114 @@ impl ToolRuntime {
                     res.scalar_checksum
                 ))
             }
+            "memory_read" => {
+                let doc = args
+                    .get("doc")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("MEMORY.md");
+                let store = self
+                    .memory
+                    .as_ref()
+                    .ok_or_else(|| "default memory store not configured".to_string())?;
+                store.read_doc(doc)
+            }
+            "memory_search" => {
+                let query = args
+                    .get("query")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "missing required string argument 'query'".to_string())?;
+                let store = self
+                    .memory
+                    .as_ref()
+                    .ok_or_else(|| "default memory store not configured".to_string())?;
+                let hits = store.search_memory(query);
+                Ok(if hits.is_empty() {
+                    "no memory matches found".to_string()
+                } else {
+                    hits.join("\n")
+                })
+            }
+            "memory_write" => {
+                let section = args
+                    .get("section")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Verified Insights");
+                let note = args
+                    .get("note")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "missing required string argument 'note'".to_string())?;
+                let store = self
+                    .memory
+                    .as_ref()
+                    .ok_or_else(|| "default memory store not configured".to_string())?;
+                let path = store.append_memory(section, note)?;
+                Ok(format!("appended note to {}", path.display()))
+            }
+            "providers_status" => {
+                let items: Vec<JsonValue> = detect_available_providers()
+                    .into_iter()
+                    .map(|p| {
+                        JsonValue::obj(vec![
+                            ("id", JsonValue::Str(p.id.to_string())),
+                            ("name", JsonValue::Str(p.display_name.to_string())),
+                            ("dialect", JsonValue::Str(p.dialect.to_string())),
+                            ("model", JsonValue::Str(p.default_model.to_string())),
+                            ("available", JsonValue::Bool(p.available)),
+                            ("detail", JsonValue::Str(p.detail)),
+                        ])
+                    })
+                    .collect();
+                Ok(JsonValue::Arr(items).to_json_string())
+            }
+            "ecosystem_probe" => {
+                let items: Vec<JsonValue> = probe_ecosystem()
+                    .into_iter()
+                    .map(|e| {
+                        JsonValue::obj(vec![
+                            ("name", JsonValue::Str(e.name.to_string())),
+                            ("repo", JsonValue::Str(e.repo.to_string())),
+                            ("wire_mode", JsonValue::Str(e.wire_mode.to_string())),
+                            ("in_process", JsonValue::Bool(e.in_process)),
+                            (
+                                "binary",
+                                match e.detected_binary {
+                                    Some(p) => JsonValue::Str(p.display().to_string()),
+                                    None => JsonValue::Null,
+                                },
+                            ),
+                            ("hint", JsonValue::Str(e.mcp_hint.to_string())),
+                        ])
+                    })
+                    .collect();
+                Ok(JsonValue::Arr(items).to_json_string())
+            }
+            "crabcc_query" => {
+                let query = args
+                    .get("query")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "missing required string argument 'query'".to_string())?;
+                let crabcc = find_binary("crabcc").ok_or_else(|| {
+                    "crabcc binary not found on PATH (install from https://github.com/8b-is/crabcc)"
+                        .to_string()
+                })?;
+                let out = Command::new(crabcc)
+                    .arg(query)
+                    .current_dir(&self.workspace_root)
+                    .output()
+                    .map_err(|e| format!("failed spawning crabcc: {e}"))?;
+                let combined = format!(
+                    "exit_code={}\n{}",
+                    out.status.code().unwrap_or(-1),
+                    String::from_utf8_lossy(&out.stdout)
+                );
+                Ok(truncate_utf8(combined, 16 * 1024))
+            }
             "run_command" => {
                 let prog = args
                     .get("program")
                     .and_then(|v| v.as_str())
                     .ok_or_else(|| "missing required string argument 'program'".to_string())?;
+                self.policy.check_program(prog)?;
                 let mut cmd_args = Vec::new();
                 if let Some(arr) = args.get("args").and_then(|v| v.as_array()) {
                     for a in arr {
@@ -276,17 +419,25 @@ impl ToolRuntime {
                     .get("prompt")
                     .and_then(|v| v.as_str())
                     .ok_or_else(|| "missing required string argument 'prompt'".to_string())?;
-                let base = self.coop_base_url.as_deref().ok_or_else(|| {
-                    "no co-op OpenAI provider configured (pass --provider http://host:port/v1)"
-                        .to_string()
-                })?;
+                let provider_str = args
+                    .get("provider")
+                    .and_then(|v| v.as_str())
+                    .or(self.coop_base_url.as_deref())
+                    .ok_or_else(|| {
+                        "no provider configured (pass 'provider' arg or --provider <name|url>)"
+                            .to_string()
+                    })?;
                 let model = args
                     .get("model")
                     .and_then(|v| v.as_str())
-                    .or(self.coop_model.as_deref())
-                    .unwrap_or("default");
-                let client = CoopOpenAiClient::from_base_url(base, self.coop_api_key.clone())?;
-                client.chat_completion(model, prompt)
+                    .or(self.coop_model.as_deref());
+                let spec = ProviderSpec::resolve(provider_str, model, self.coop_api_key.clone());
+                let mem_ctx = self
+                    .memory
+                    .as_ref()
+                    .map(|m| m.build_context_block(1500))
+                    .unwrap_or_default();
+                spec.query(&mem_ctx, prompt)
             }
             other => Err(format!("unknown tool '{other}'")),
         }

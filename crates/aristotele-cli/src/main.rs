@@ -1,8 +1,9 @@
-//! `aristotele`: Sovereign OS-agnostic BeeHive Assistant CLI, OpenAI daemon & bidirectional MCP host.
+//! `aristotele`: Sovereign OS-agnostic BeeHive Assistant CLI, multi-protocol daemon & MCP host.
 
 use aristotele_ayefire::{
-    AristoteleRuntime, JsonValue, McpStdioClient, RuntimeConfig, audit_wal_file,
-    format_worker_mask, hex_encode, run_mcp_stdio, serve_http,
+    AristoteleRuntime, JsonValue, McpStdioClient, MemoryStore, RuntimeConfig, audit_wal_file,
+    detect_available_providers, format_worker_mask, hex_encode, probe_ecosystem,
+    resolve_default_home, run_mcp_stdio, serve_http,
 };
 use aristotele_beehive::{BeeHiveCoordinator, DeliberationRequest, DeliberationStatus, EngramTable};
 use aristotele_engine::KolibryEngine;
@@ -21,14 +22,19 @@ use std::time::Instant;
 
 struct CliOptions {
     workspace: PathBuf,
+    home_dir: Option<PathBuf>,
     wal: Option<PathBuf>,
+    no_wal: bool,
     engram: Option<PathBuf>,
-    rung: CapabilityRung,
+    rung: Option<CapabilityRung>,
     provider: Option<String>,
     model: Option<String>,
     bind: String,
     out_dir: Option<PathBuf>,
     skill: String,
+    doc: String,
+    section: String,
+    non_interactive: bool,
     cmd_bin: Option<String>,
     cmd_args: Vec<String>,
     tool_name: Option<String>,
@@ -40,14 +46,19 @@ impl Default for CliOptions {
     fn default() -> Self {
         Self {
             workspace: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+            home_dir: None,
             wal: None,
+            no_wal: false,
             engram: None,
-            rung: CapabilityRung::Rung1WorkspaceRead,
+            rung: None,
             provider: std::env::var("ARISTOTELE_PROVIDER").ok(),
             model: std::env::var("ARISTOTELE_MODEL").ok(),
             bind: "127.0.0.1:1337".to_string(),
             out_dir: None,
             skill: "beehive-session".to_string(),
+            doc: "MEMORY.md".to_string(),
+            section: "Verified Insights".to_string(),
+            non_interactive: false,
             cmd_bin: None,
             cmd_args: Vec::new(),
             tool_name: None,
@@ -80,6 +91,11 @@ fn main() -> ExitCode {
     let res = match subcmd {
         "verify" => cmd_verify(),
         "bench" => cmd_bench(),
+        "setup" => cmd_setup(opts),
+        "doctor" => cmd_doctor(opts),
+        "providers" => cmd_providers(),
+        "ecosystem" => cmd_ecosystem(),
+        "memory" => cmd_memory(opts),
         "ask" => cmd_ask(opts),
         "chat" => cmd_chat(opts),
         "serve" => cmd_serve(opts),
@@ -112,21 +128,28 @@ fn parse_flags(rest: &[String]) -> Result<CliOptions, String> {
         };
         match arg {
             "--workspace" => opts.workspace = PathBuf::from(next_val(&mut i, "--workspace")?),
+            "--home" => opts.home_dir = Some(PathBuf::from(next_val(&mut i, "--home")?)),
             "--wal" => opts.wal = Some(PathBuf::from(next_val(&mut i, "--wal")?)),
+            "--no-wal" => opts.no_wal = true,
             "--engram" => opts.engram = Some(PathBuf::from(next_val(&mut i, "--engram")?)),
             "--rung" => {
                 let raw = next_val(&mut i, "--rung")?;
                 let v = raw
                     .parse::<u8>()
                     .map_err(|_| format!("invalid rung '{raw}', expected 0..=3"))?;
-                opts.rung = CapabilityRung::from_u8(v)
-                    .ok_or_else(|| format!("invalid rung '{raw}', expected 0..=3"))?;
+                opts.rung = Some(
+                    CapabilityRung::from_u8(v)
+                        .ok_or_else(|| format!("invalid rung '{raw}', expected 0..=3"))?,
+                );
             }
             "--provider" => opts.provider = Some(next_val(&mut i, "--provider")?),
             "--model" => opts.model = Some(next_val(&mut i, "--model")?),
             "--bind" => opts.bind = next_val(&mut i, "--bind")?,
             "--out" => opts.out_dir = Some(PathBuf::from(next_val(&mut i, "--out")?)),
             "--skill" => opts.skill = next_val(&mut i, "--skill")?,
+            "--doc" => opts.doc = next_val(&mut i, "--doc")?,
+            "--section" => opts.section = next_val(&mut i, "--section")?,
+            "--non-interactive" => opts.non_interactive = true,
             "--cmd" => opts.cmd_bin = Some(next_val(&mut i, "--cmd")?),
             "--arg" => opts.cmd_args.push(next_val(&mut i, "--arg")?),
             "--tool" => opts.tool_name = Some(next_val(&mut i, "--tool")?),
@@ -141,14 +164,217 @@ fn parse_flags(rest: &[String]) -> Result<CliOptions, String> {
     Ok(opts)
 }
 
-fn build_runtime_config(opts: &CliOptions) -> RuntimeConfig {
-    let mut cfg = RuntimeConfig::for_workspace(opts.workspace.clone(), opts.rung);
-    cfg.wal_path = opts.wal.clone();
-    cfg.engram_path = opts.engram.clone();
+fn effective_home(opts: &CliOptions) -> PathBuf {
+    opts.home_dir.clone().unwrap_or_else(resolve_default_home)
+}
+
+fn build_runtime_config(opts: &CliOptions, use_default_home: bool) -> Result<RuntimeConfig, String> {
+    let home = effective_home(opts);
+    let loaded_mem = if use_default_home {
+        Some(MemoryStore::open_or_bootstrap(home.clone())?)
+    } else {
+        None
+    };
+
+    let rung = opts
+        .rung
+        .or_else(|| {
+            loaded_mem
+                .as_ref()
+                .and_then(|m| CapabilityRung::from_u8(m.config.default_rung))
+        })
+        .unwrap_or(CapabilityRung::Rung1WorkspaceRead);
+
+    let mut cfg = RuntimeConfig::for_workspace(opts.workspace.clone(), rung);
+    if use_default_home {
+        cfg.home_dir = Some(home.clone());
+    }
+    cfg.wal_path = if opts.no_wal {
+        None
+    } else if opts.wal.is_some() {
+        opts.wal.clone()
+    } else {
+        loaded_mem.as_ref().map(|m| m.default_wal_path())
+    };
+    cfg.engram_path = opts
+        .engram
+        .clone()
+        .or_else(|| loaded_mem.as_ref().map(|m| m.default_engram_path()));
     cfg.coop_base_url = opts.provider.clone();
     cfg.coop_model = opts.model.clone();
     cfg.coop_api_key = std::env::var("OPENAI_API_KEY").ok();
-    cfg
+    Ok(cfg)
+}
+
+fn cmd_setup(opts: CliOptions) -> Result<(), String> {
+    let home = effective_home(&opts);
+    let mut store = MemoryStore::open_or_bootstrap(home.clone())?;
+
+    if let Some(ref p) = opts.provider {
+        store.config.primary_provider = p.clone();
+    } else if !opts.non_interactive {
+        let detected = detect_available_providers();
+        if let Some(first_ext) = detected
+            .iter()
+            .find(|p| p.available && p.id != "kolibry")
+        {
+            store.config.primary_provider = first_ext.id.to_string();
+            store.config.default_model = first_ext.default_model.to_string();
+            store.config.default_rung = CapabilityRung::Rung3ExternalNet as u8;
+        }
+    }
+    if let Some(ref m) = opts.model {
+        store.config.default_model = m.clone();
+    }
+    if let Some(r) = opts.rung {
+        store.config.default_rung = r as u8;
+    }
+    store.save_config()?;
+
+    let hw = KolibryEngine::hardware_profile();
+    let hw_label = format!("{}/{} {}", hw.os, hw.arch, hw.cpu_isa);
+    let m8_path = store.export_aye_consciousness_m8(&home, "genesis", 0, &hw_label)?;
+
+    println!("Aristotele v{} Setup Complete", env!("CARGO_PKG_VERSION"));
+    println!("  Home directory:   {}", home.display());
+    println!("  Default memory:   {}, USER.md, SOUL.md", home.join("MEMORY.md").display());
+    println!("  Safety policy:    {}", home.join("policy.json").display());
+    println!("  Smart-Tree sync:  {}", m8_path.display());
+    println!(
+        "  Primary provider: {} (model={}, rung={})",
+        store.config.primary_provider, store.config.default_model, store.config.default_rung
+    );
+    cmd_verify()
+}
+
+fn cmd_doctor(opts: CliOptions) -> Result<(), String> {
+    let hw = KolibryEngine::hardware_profile();
+    let home = effective_home(&opts);
+    println!("Aristotele Doctor (v{})", env!("CARGO_PKG_VERSION"));
+    println!(
+        "  Platform:  os={} arch={} cpu={} gpu={} (metal={}) threads={}",
+        hw.os, hw.arch, hw.cpu_isa, hw.gpu_backend, hw.metal_active, hw.cpu_threads
+    );
+    println!(
+        "  Home dir:  {} ({})",
+        home.display(),
+        if home.join("config.json").exists() {
+            "initialized"
+        } else {
+            "not initialized yet (run `aristotele setup`)"
+        }
+    );
+    let wal = opts.wal.clone().unwrap_or_else(|| home.join("sessions").join("default.wal"));
+    if wal.exists() {
+        let cfg = build_runtime_config(&opts, home.join("config.json").exists())?;
+        match audit_wal_file(&wal, &cfg.secret_key) {
+            Ok((entries, sum)) => println!(
+                "  WAL audit: OK ({} events, {} collapses, {} refused)",
+                entries.len(),
+                sum.collapse_count,
+                sum.refused_ops
+            ),
+            Err(e) => println!("  WAL audit: WARN ({e})"),
+        }
+    } else {
+        println!("  WAL audit: clean (no WAL file yet at {})", wal.display());
+    }
+
+    let provs = detect_available_providers();
+    let ready_provs: Vec<&str> = provs
+        .iter()
+        .filter(|p| p.available)
+        .map(|p| p.id)
+        .collect();
+    println!(
+        "  Providers: {}/{} ready [{}]",
+        ready_provs.len(),
+        provs.len(),
+        ready_provs.join(", ")
+    );
+
+    let eco = probe_ecosystem();
+    let wired: Vec<String> = eco
+        .iter()
+        .filter(|e| e.in_process || e.detected_binary.is_some())
+        .map(|e| {
+            if let Some(ref b) = e.detected_binary {
+                format!("{} (bin: {})", e.name, b.display())
+            } else {
+                format!("{} (in-process)", e.name)
+            }
+        })
+        .collect();
+    println!("  8b-is:     {}/{} active:", wired.len(), eco.len());
+    for item in wired {
+        println!("             - {item}");
+    }
+    Ok(())
+}
+
+fn cmd_providers() -> Result<(), String> {
+    println!("Aristotele Universal Providers (4 Transports: Local / HTTP / Cloud HTTPS / CLI Bridges):");
+    for p in detect_available_providers() {
+        let badge = if p.available { "READY " } else { "idle  " };
+        println!(
+            "  [{badge}] {:<12} {:<18} model={:<34} | {}",
+            p.id, p.dialect, p.default_model, p.detail
+        );
+    }
+    Ok(())
+}
+
+fn cmd_ecosystem() -> Result<(), String> {
+    println!("Aristotele x 8b-is & Sovereign Rust Ecosystem:");
+    for e in probe_ecosystem() {
+        let status = if let Some(ref b) = e.detected_binary {
+            format!("bin: {}", b.display())
+        } else if e.in_process {
+            "compiled-in".to_string()
+        } else {
+            "available-to-install".to_string()
+        };
+        println!("  - {:<24} [{:<19}] {}", e.name, status, e.role);
+        println!("      {} | {}", e.repo, e.mcp_hint);
+    }
+    Ok(())
+}
+
+fn cmd_memory(opts: CliOptions) -> Result<(), String> {
+    let home = effective_home(&opts);
+    let store = MemoryStore::open_or_bootstrap(home)?;
+    let sub = opts.positional.first().map(String::as_str).unwrap_or("show");
+    match sub {
+        "show" => {
+            let content = store.read_doc(&opts.doc)?;
+            println!("{content}");
+            Ok(())
+        }
+        "add" => {
+            let note = opts.positional[1..].join(" ");
+            let p = store.append_memory(&opts.section, &note)?;
+            println!("Appended to {}", p.display());
+            Ok(())
+        }
+        "search" => {
+            let query = opts.positional[1..].join(" ");
+            if query.is_empty() {
+                return Err("usage: aristotele memory search <query>".to_string());
+            }
+            let hits = store.search_memory(&query);
+            if hits.is_empty() {
+                println!("no memory matches for '{query}'");
+            } else {
+                for h in hits {
+                    println!("{h}");
+                }
+            }
+            Ok(())
+        }
+        other => Err(format!(
+            "unknown memory action '{other}' (expected show, add <note>, search <query>)"
+        )),
+    }
 }
 
 fn cmd_verify() -> Result<(), String> {
@@ -164,7 +390,6 @@ fn cmd_verify() -> Result<(), String> {
         hw.cpu_threads
     );
 
-    // 1. BLAKE3 vector check
     let h = blake3_hash(b"abc");
     let expected_abc = "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85";
     let got_hex = hex_encode(&h);
@@ -173,7 +398,6 @@ fn cmd_verify() -> Result<(), String> {
     }
     println!("[ok] BLAKE3-256 reference vector verified");
 
-    // 2. 0x62 BeehiveLitanyFrame64 seal + tamper check
     let key = [0x62u8; 32];
     let mut frame = seal_litany_wire_64b(
         &key,
@@ -196,7 +420,6 @@ fn cmd_verify() -> Result<(), String> {
     }
     println!("[ok] 0x62 BeehiveLitanyFrame64 (64-byte) + MAC tamper rejection verified");
 
-    // 3. F_TOSS 9-step coordinator & REFUSE invariance check
     let mut coord = BeeHiveCoordinator::<16>::new();
     let tok = mint_capability(&key, 1, CapabilityRung::Rung1WorkspaceRead, b"*", 0);
     let ok = coord.deliberate(
@@ -236,7 +459,6 @@ fn cmd_verify() -> Result<(), String> {
     }
     println!("[ok] F_TOSS [8,7,6,5,4,4,3,2,1] + REFUSE world-state invariance verified");
 
-    // 4. Kolibry CPU ASM + Metal GPU pack5 parity probe
     let probe = KolibryEngine::eval_ternary_pack5_probe(128, 512, 0x2026_0062)?;
     println!(
         "[ok] kolibry 1.6-bpw pack5 128x512 parity: cpu_2bit={:.2}us cpu_pack5={:.2}us gpu_pack5={:?}us max_err={:.5}",
@@ -248,11 +470,15 @@ fn cmd_verify() -> Result<(), String> {
 fn cmd_bench() -> Result<(), String> {
     let hw = KolibryEngine::hardware_profile();
     println!(
-        "Aristotele Sovereign Benchmark | {}/{} | CPU={} | GPU={} (metal={})",
-        hw.os, hw.arch, hw.cpu_isa, hw.gpu_backend, hw.metal_active
+        "Aristotele v{} Sovereign Benchmark | {}/{} | CPU={} | GPU={} (metal={})",
+        env!("CARGO_PKG_VERSION"),
+        hw.os,
+        hw.arch,
+        hw.cpu_isa,
+        hw.gpu_backend,
+        hw.metal_active
     );
 
-    // 1. 0x62 Wire sealing throughput
     let key = [0x42u8; 32];
     let n_seals = 50_000usize;
     let t0 = Instant::now();
@@ -280,7 +506,6 @@ fn cmd_bench() -> Result<(), String> {
         n_seals as f64 / seal_sec
     );
 
-    // 2. O(1) Engram Table lookup speed
     let mut engram = EngramTable::<256, 8>::new();
     engram.insert(b"inspect Cargo.toml workspace status", 0, [0x62u8; 24]);
     let n_lookups = 20_000usize;
@@ -292,12 +517,8 @@ fn cmd_bench() -> Result<(), String> {
         }
     }
     let lookup_us = t1.elapsed().as_secs_f64() * 1e6 / n_lookups as f64;
-    println!(
-        "  O(1) Engram Lookup:   {hits}/{n_lookups} hits, {:.3} us/lookup",
-        lookup_us
-    );
+    println!("  O(1) Engram Lookup:   {hits}/{n_lookups} hits, {:.3} us/lookup", lookup_us);
 
-    // 3. F_TOSS 9-step Coordinator Deliberation (with SPHIST/1 logging)
     let mut coord = BeeHiveCoordinator::<4096>::new();
     let tok = mint_capability(&key, 1, CapabilityRung::Rung2ToolExec, b"*", 0);
     let n_rounds = 1_000usize;
@@ -327,7 +548,6 @@ fn cmd_bench() -> Result<(), String> {
         coord.ledger().len()
     );
 
-    // 4. Kolibry CPU ASM + Metal GPU 1.6-bpw pack5 probe (4096x1024)
     let probe = KolibryEngine::eval_ternary_pack5_probe(1024, 4096, 0xCAFE_6200)?;
     println!(
         "  Kolibry 1024x4096:    pack5={} KiB | CPU 2-bit={:.1} us | CPU pack5={:.1} us | GPU pack5={:?} us | max_err={:.5}",
@@ -345,13 +565,14 @@ fn cmd_ask(opts: CliOptions) -> Result<(), String> {
         return Err("usage: aristotele ask \"<prompt>\" [flags]".to_string());
     }
     let prompt = opts.positional.join(" ");
-    let cfg = build_runtime_config(&opts);
+    let cfg = build_runtime_config(&opts, true)?;
     let rt = AristoteleRuntime::open(cfg)?;
     let res = rt.handle_chat(&prompt, None)?;
 
     println!("{}", res.reply);
     println!(
-        "\n--- witness: {} | band={} | workers={} | engram_hit={} | {} us | head={} ---",
+        "\n--- provider={} | witness={} | band={} | workers={} | engram_hit={} | {} us | head={} ---",
+        res.provider_used,
         hex_encode(&res.frame.witness_seal),
         res.winning_band,
         format_worker_mask(res.worker_mask),
@@ -363,18 +584,19 @@ fn cmd_ask(opts: CliOptions) -> Result<(), String> {
 }
 
 fn cmd_chat(opts: CliOptions) -> Result<(), String> {
-    let cfg = build_runtime_config(&opts);
+    let cfg = build_runtime_config(&opts, true)?;
     let rt = AristoteleRuntime::open(cfg)?;
     let hw = AristoteleRuntime::hardware_profile();
     println!(
-        "Aristotele REPL ({}/{}, cpu={}, gpu={}, max_rung={})",
+        "Aristotele v{} REPL ({}/{}, cpu={}, gpu={}, max_rung={})",
+        env!("CARGO_PKG_VERSION"),
         hw.os,
         hw.arch,
         hw.cpu_isa,
         hw.gpu_backend,
-        opts.rung.as_str()
+        rt.session_token().max_rung.as_str()
     );
-    println!("Commands: /tools | /tool <name> <json> | /promote <prompt> => <response> | /status | /quit");
+    println!("Commands: /tools | /tool <name> <json> | /memory | /remember <note> | /providers | /ecosystem | /promote <p> => <r> | /status | /quit");
 
     let stdin = io::stdin();
     let mut stdout = io::stdout();
@@ -400,14 +622,32 @@ fn cmd_chat(opts: CliOptions) -> Result<(), String> {
         if input == "/status" {
             let sum = rt.sphist_summary()?;
             println!(
-                "events={} committed={} refused={} collapses={} engrams={} audit_head={}",
+                "events={} committed={} refused={} collapses={} engrams={} memory={} audit_head={}",
                 sum.events,
                 sum.committed_ops,
                 sum.refused_ops,
                 sum.collapse_count,
                 rt.engram_count(),
+                rt.has_memory_store(),
                 hex_encode(&sum.audit_head)
             );
+            continue;
+        }
+        if input == "/memory" {
+            println!("{}", rt.read_memory_doc("MEMORY.md")?);
+            continue;
+        }
+        if let Some(note) = input.strip_prefix("/remember ") {
+            let p = rt.append_memory_note("Verified Insights", note)?;
+            println!("Saved to {}", p.display());
+            continue;
+        }
+        if input == "/providers" {
+            cmd_providers()?;
+            continue;
+        }
+        if input == "/ecosystem" {
+            cmd_ecosystem()?;
             continue;
         }
         if input == "/tools" {
@@ -443,8 +683,9 @@ fn cmd_chat(opts: CliOptions) -> Result<(), String> {
 
         let turn = rt.handle_chat(input, None)?;
         println!(
-            "{}\n[band={} workers={} engram_hit={} {}us witness={}]",
+            "{}\n[provider={} band={} workers={} engram_hit={} {}us witness={}]",
             turn.reply,
+            turn.provider_used,
             turn.winning_band,
             format_worker_mask(turn.worker_mask),
             turn.engram_hit,
@@ -456,24 +697,26 @@ fn cmd_chat(opts: CliOptions) -> Result<(), String> {
 }
 
 fn cmd_serve(opts: CliOptions) -> Result<(), String> {
-    let cfg = build_runtime_config(&opts);
+    let cfg = build_runtime_config(&opts, true)?;
+    let max_rung = cfg.max_rung;
     let rt = Arc::new(AristoteleRuntime::open(cfg)?);
     let hw = AristoteleRuntime::hardware_profile();
     println!(
-        "Aristotele AyeFire HTTP daemon listening on http://{} ({}/{}, cpu={}, gpu={}, max_rung={})",
+        "Aristotele v{} AyeFire Server listening on http://{} ({}/{}, cpu={}, gpu={}, max_rung={})",
+        env!("CARGO_PKG_VERSION"),
         opts.bind,
         hw.os,
         hw.arch,
         hw.cpu_isa,
         hw.gpu_backend,
-        opts.rung.as_str()
+        max_rung.as_str()
     );
-    println!("Routes: GET /health | GET /v1/models | POST /v1/chat/completions | POST /mcp | GET /v1/sphist | GET,POST /v1/engram");
+    println!("Routes: GET / (Console) | /health | /v1/models | POST /v1/chat/completions | POST /v1/messages | POST /mcp | /.well-known/agent.json | POST /a2a | /v1/providers | /v1/memory | /v1/ecosystem | /v1/webhook | /v1/sphist | /v1/engram");
     serve_http(rt, &opts.bind).map_err(|e| format!("HTTP server error: {e}"))
 }
 
 fn cmd_mcp(opts: CliOptions) -> Result<(), String> {
-    let cfg = build_runtime_config(&opts);
+    let cfg = build_runtime_config(&opts, true)?;
     let rt = AristoteleRuntime::open(cfg)?;
     run_mcp_stdio(&rt).map_err(|e| format!("MCP stdio error: {e}"))
 }
@@ -488,11 +731,12 @@ fn cmd_mcp_call(opts: CliOptions) -> Result<(), String> {
         .as_deref()
         .ok_or_else(|| "missing --tool <name>".to_string())?;
 
-    let cfg = build_runtime_config(&opts);
+    let rung = opts.rung.unwrap_or(CapabilityRung::Rung1WorkspaceRead);
+    let mut cfg = build_runtime_config(&opts, false)?;
+    cfg.max_rung = rung;
     let key = cfg.secret_key;
-    let tok = mint_capability(&key, 1, opts.rung, b"*", 0);
+    let tok = mint_capability(&key, 1, rung, b"*", 0);
 
-    // Enforce Rung2ToolExec BEFORE spawning external MCP child process.
     let mut coord = BeeHiveCoordinator::<8>::new();
     let delib = coord.deliberate(
         &key,
@@ -558,8 +802,8 @@ fn cmd_audit(opts: CliOptions) -> Result<(), String> {
         .first()
         .map(PathBuf::from)
         .or(opts.wal.clone())
-        .ok_or_else(|| "usage: aristotele audit <sphist.wal> [--workspace <dir>]".to_string())?;
-    let cfg = build_runtime_config(&opts);
+        .unwrap_or_else(|| effective_home(&opts).join("sessions").join("default.wal"));
+    let cfg = build_runtime_config(&opts, false)?;
     let (entries, summary) = audit_wal_file(&wal_path, &cfg.secret_key)?;
     println!(
         "SPHIST/1 AUDIT VERIFIED: path={} events={} committed={} refused={} collapses={} origin_g0={}",
@@ -583,13 +827,13 @@ fn cmd_hive_rl(opts: CliOptions) -> Result<(), String> {
         .wal
         .clone()
         .or_else(|| opts.positional.first().map(PathBuf::from))
-        .ok_or_else(|| "usage: aristotele hive-rl --wal <sphist.wal> --out <dir>".to_string())?;
+        .unwrap_or_else(|| effective_home(&opts).join("sessions").join("default.wal"));
     let out_dir = opts
         .out_dir
         .clone()
-        .ok_or_else(|| "missing required --out <dir>".to_string())?;
+        .unwrap_or_else(|| effective_home(&opts).join("skills").join(&opts.skill));
 
-    let cfg = build_runtime_config(&opts);
+    let cfg = build_runtime_config(&opts, false)?;
     let (entries, summary) = audit_wal_file(&wal_path, &cfg.secret_key)?;
     if summary.origin_zero_collapses == 0 {
         return Err(
@@ -647,8 +891,8 @@ fn cmd_hive_rl(opts: CliOptions) -> Result<(), String> {
         tool_calls: &tools_acc,
         reasoning: "",
     };
-    let compacted = compact_episode(&ep)
-        .map_err(|e| format!("HIVE-RL Originist rejection: {e:?}"))?;
+    let compacted =
+        compact_episode(&ep).map_err(|e| format!("HIVE-RL Originist rejection: {e:?}"))?;
     let (skill_path, cap_path) = export_hive_rl_bundle(
         &out_dir,
         &cfg.secret_key,
@@ -667,9 +911,10 @@ fn cmd_hive_rl(opts: CliOptions) -> Result<(), String> {
         "HIVE-RL synthesized verified bundle ({} -> {} bytes compacted):",
         compacted.metrics.raw_bytes, compacted.metrics.kept_bytes
     );
-    println!("  SKILL.md: {}", skill_path.display());
+    println!("  SKILL.md:          {}", skill_path.display());
+    println!("  trajectories.jsonl: {}", out_dir.join("trajectories.jsonl").display());
     println!(
-        "  Capsule:  {} ({} bytes, {}x{} pack5, witness={})",
+        "  Capsule:           {} ({} bytes, {}x{} pack5, witness={})",
         cap_path.display(),
         cap_bytes.len(),
         hdr.rows,
@@ -682,29 +927,37 @@ fn cmd_hive_rl(opts: CliOptions) -> Result<(), String> {
 
 fn print_help() {
     println!(
-        "aristotele {} — OS-agnostic Sovereign BeeHive Assistant
+        "aristotele {} — Sovereign OS-Agnostic BeeHive Assistant
 
 USAGE:
+  aristotele setup [FLAGS]                Bootstrap ~/.aristotele memory, config, policy & .aye_consciousness.m8
+  aristotele doctor [FLAGS]               Check hardware, memory, WAL, providers, and wired 8b-is projects
+  aristotele providers                    List all 22+ supported local, LAN, HTTPS & CLI subscription providers
+  aristotele ecosystem                    Show status & MCP/CLI wiring for 8b-is repositories
+  aristotele memory [show|add <note>|search <q>]
+                                          Inspect, append to, or search MEMORY.md / USER.md / SOUL.md / skills
   aristotele verify                       Verify BLAKE3, 0x62 wire seal, F_TOSS, and Kolibry parity
   aristotele bench                        Benchmark 0x62 seals, O(1) Engram, F_TOSS, and Kolibry pack5
   aristotele ask \"<prompt>\" [FLAGS]       Execute single sovereign deliberation turn
   aristotele chat [FLAGS]                 Interactive Sovereign BeeHive REPL
   aristotele serve [--bind 127.0.0.1:1337] [FLAGS]
-                                          Start OpenAI + MCP + SPHIST/1 HTTP/SSE server
+                                          Start Web Console + OpenAI + Anthropic + MCP + A2A HTTP server
   aristotele mcp [FLAGS]                  Start stdio MCP JSON-RPC 2.0 server
   aristotele mcp-call --cmd <bin> [--arg <a>]* --tool <name> [--json <obj>] [FLAGS]
                                           Connect to an external stdio MCP server & invoke a tool
-  aristotele audit <sphist.wal>           Replay & cryptographically verify a SPHIST/1 WAL file
-  aristotele hive-rl --wal <sphist.wal> --out <dir> [--skill <name>]
-                                          Compact Originist g=0 WAL traces into SKILL.md + .ospop capsule
+  aristotele audit [sphist.wal]           Replay & cryptographically verify a SPHIST/1 WAL file
+  aristotele hive-rl [--wal <p>] [--out <dir>] [--skill <name>]
+                                          Compact Originist g=0 WAL traces into SKILL.md, .ospop & ShareGPT JSONL
 
 FLAGS:
+  --home <dir>            Aristotele state directory (default: $ARISTOTELE_HOME or ~/.aristotele)
   --workspace <dir>       Workspace root jail (default: current directory)
-  --wal <path>            Persistent SPHIST/1 append-only WAL file
-  --engram <path>         Persistent O(1) Engram TSV table
-  --rung <0..3>           honest-auth capability rung (default: 1 = Rung1WorkspaceRead)
-  --provider <url>        OpenAI-compatible http:// endpoint (Ollama, Osaurus, llama.cpp, LAN)
-  --model <name>          Model name passed to co-op provider",
+  --wal <path>            SPHIST/1 WAL path (default: <home>/sessions/default.wal)
+  --no-wal                Run stateless without reading/writing a WAL file
+  --engram <path>         O(1) Engram TSV path (default: <home>/sessions/engram.tsv)
+  --rung <0..3>           honest-auth capability rung (default from config.json or 1 = Rung1WorkspaceRead)
+  --provider <id|url>     Provider preset (ollama, osaurus, openai, anthropic, gemini, openrouter, cli:claude, ...) or http(s):// URL
+  --model <name>          Model name passed to provider",
         env!("CARGO_PKG_VERSION")
     );
 }

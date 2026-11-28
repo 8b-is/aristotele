@@ -1,7 +1,8 @@
 //! Thread-safe sovereign Aristotele runtime uniting BeeHive, SPHIST/1 WAL, Engram, Kolibry, and Tools.
 
-use crate::http::CoopOpenAiClient;
 use crate::json::JsonValue;
+use crate::memory::{MemoryStore, PolicyConfig};
+use crate::providers::{ProviderDialect, ProviderSpec, query_with_fallback};
 use crate::tools::{ToolRuntime, find_tool_spec};
 use aristotele_beehive::{
     BAND_COOP_LLM, BeeHiveCoordinator, DeliberationRequest, DeliberationStatus, band_name,
@@ -10,7 +11,7 @@ use aristotele_beehive::{
 use aristotele_engine::KolibryEngine;
 use aristotele_hiverl::{TraceEpisode, compact_episode};
 use aristotele_spherepop::{
-    BeehiveLitanyFrame64, CapabilityRung, CapabilityToken, ReplaySummary,
+    BeehiveLitanyFrame64, CapabilityRung, CapabilityToken, ReplaySummary, SphistRecord,
     WORKER_ENGRAM, WORKER_GEMMA, WORKER_LATENT, WORKER_LL, WORKER_SPARSE, blake3_hash,
     mint_capability,
     wal::SphistWal,
@@ -23,12 +24,14 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 #[derive(Clone, Debug)]
 pub struct RuntimeConfig {
     pub workspace_root: PathBuf,
+    pub home_dir: Option<PathBuf>,
     pub wal_path: Option<PathBuf>,
     pub engram_path: Option<PathBuf>,
     pub max_rung: CapabilityRung,
     pub coop_base_url: Option<String>,
     pub coop_model: Option<String>,
     pub coop_api_key: Option<String>,
+    pub fallback_providers: Vec<String>,
     pub secret_key: [u8; 32],
 }
 
@@ -40,12 +43,14 @@ impl RuntimeConfig {
         let secret_key = blake3_hash(key_seed.as_bytes());
         Self {
             workspace_root,
+            home_dir: None,
             wal_path: None,
             engram_path: None,
             max_rung,
             coop_base_url: None,
             coop_model: None,
             coop_api_key: None,
+            fallback_providers: Vec::new(),
             secret_key,
         }
     }
@@ -54,6 +59,7 @@ impl RuntimeConfig {
 #[derive(Clone, Debug)]
 pub struct ChatTurnResult {
     pub reply: String,
+    pub provider_used: String,
     pub engram_hit: bool,
     pub worker_mask: u8,
     pub winning_band: &'static str,
@@ -76,11 +82,12 @@ pub struct ToolCallResult {
 struct RuntimeState {
     secret_key: [u8; 32],
     session_token: CapabilityToken,
-    coordinator: BeeHiveCoordinator<4096>,
+    coordinator: BeeHiveCoordinator<65536>,
     wal: Option<SphistWal>,
     engram_path: Option<PathBuf>,
     engrams: EngramStore,
     tools: ToolRuntime,
+    fallback_providers: Vec<String>,
     episode_seq: u64,
 }
 
@@ -91,10 +98,41 @@ pub struct AristoteleRuntime {
 
 impl AristoteleRuntime {
     pub fn open(cfg: RuntimeConfig) -> Result<Self, String> {
-        let session_token =
-            mint_capability(&cfg.secret_key, 1, cfg.max_rung, b"*", 0);
+        let memory = if let Some(ref hd) = cfg.home_dir {
+            Some(MemoryStore::open_or_bootstrap(hd.clone())?)
+        } else {
+            None
+        };
+        let policy = memory
+            .as_ref()
+            .map(|m| m.policy.clone())
+            .unwrap_or_else(PolicyConfig::default);
 
+        let session_token = mint_capability(&cfg.secret_key, 1, cfg.max_rung, b"*", 0);
+
+        let mut coordinator = BeeHiveCoordinator::<65536>::new();
+
+        // Hydrate prior WAL records across sessions before opening append handle.
         let wal = if let Some(ref p) = cfg.wal_path {
+            if p.exists()
+                && p.metadata()
+                    .map(|m| m.len() > aristotele_spherepop::SPHIST_MAGIC.len() as u64)
+                    .unwrap_or(false)
+            {
+                let (entries, replay_res) = SphistWal::read_all_and_verify(p, &cfg.secret_key)
+                    .map_err(|e| format!("failed reading existing WAL {}: {e}", p.display()))?;
+                replay_res.map_err(|e| {
+                    format!("existing WAL {} failed verification: {e:?}", p.display())
+                })?;
+                let borrowed: Vec<(SphistRecord, &[u8])> = entries
+                    .iter()
+                    .map(|e| (e.record, e.payload.as_slice()))
+                    .collect();
+                coordinator
+                    .ledger_mut()
+                    .hydrate_from_verified(&borrowed, &cfg.secret_key)
+                    .map_err(|e| format!("WAL hydration error: {e:?}"))?;
+            }
             Some(
                 SphistWal::open_or_create(p)
                     .map_err(|e| format!("failed opening SPHIST/1 WAL {}: {e}", p.display()))?,
@@ -108,22 +146,46 @@ impl AristoteleRuntime {
             let _ = engrams.load_tsv(ep);
         }
 
+        let coop_base_url = cfg.coop_base_url.or_else(|| {
+            memory
+                .as_ref()
+                .filter(|m| m.config.primary_provider != "kolibry")
+                .map(|m| m.config.primary_provider.clone())
+        });
+        let coop_model = cfg.coop_model.or_else(|| {
+            memory
+                .as_ref()
+                .filter(|m| m.config.default_model != "kolibry-pack5")
+                .map(|m| m.config.default_model.clone())
+        });
+        let fallback_providers = if cfg.fallback_providers.is_empty() {
+            memory
+                .as_ref()
+                .map(|m| m.config.fallback_providers.clone())
+                .unwrap_or_default()
+        } else {
+            cfg.fallback_providers
+        };
+
         let tools = ToolRuntime {
             workspace_root: cfg.workspace_root,
-            coop_base_url: cfg.coop_base_url,
-            coop_model: cfg.coop_model,
+            coop_base_url,
+            coop_model,
             coop_api_key: cfg.coop_api_key,
+            memory,
+            policy,
         };
 
         Ok(Self {
             state: Mutex::new(RuntimeState {
                 secret_key: cfg.secret_key,
                 session_token,
-                coordinator: BeeHiveCoordinator::new(),
+                coordinator,
                 wal,
                 engram_path: cfg.engram_path,
                 engrams,
                 tools,
+                fallback_providers,
                 episode_seq: 0,
             }),
         })
@@ -262,31 +324,72 @@ impl AristoteleRuntime {
         );
         persist_emitted(&mut guard, &outcome, prompt.as_bytes(), b"chat")?;
 
-        let reply = match outcome.status {
-            DeliberationStatus::Refused(reason) => {
-                format!("REFUSE (SPHIST/1 invariant enforced): {}", reason.reason_str())
-            }
+        let (reply, provider_used) = match outcome.status {
+            DeliberationStatus::Refused(reason) => (
+                format!("REFUSE (SPHIST/1 invariant enforced): {}", reason.reason_str()),
+                "refused".to_string(),
+            ),
             DeliberationStatus::LedgerError(err) => {
                 return Err(format!("SPHIST/1 ledger error: {err:?}"));
             }
             DeliberationStatus::Collapsed => {
                 if let Some(rec) = engram_hit_entry {
-                    rec.response
-                } else if outcome.winning_band == BAND_COOP_LLM
-                    && has_coop
+                    (rec.response, "engram-o1".to_string())
+                } else if has_coop
                     && tok.max_rung >= CapabilityRung::Rung3ExternalNet
+                    && (outcome.winning_band == BAND_COOP_LLM
+                        || guard.tools.coop_base_url.is_some())
                 {
-                    let base = guard.tools.coop_base_url.as_deref().unwrap_or("");
-                    let model = guard.tools.coop_model.as_deref().unwrap_or("default");
-                    let client = CoopOpenAiClient::from_base_url(base, guard.tools.coop_api_key.clone())?;
-                    client.chat_completion(model, prompt)?
+                    let mut chain = Vec::new();
+                    if let Some(ref primary) = guard.tools.coop_base_url {
+                        let spec = ProviderSpec::resolve(
+                            primary,
+                            guard.tools.coop_model.as_deref(),
+                            guard.tools.coop_api_key.clone(),
+                        );
+                        if spec.dialect != ProviderDialect::LocalKolibry {
+                            chain.push(spec);
+                        }
+                    }
+                    for fb in &guard.fallback_providers {
+                        let spec = ProviderSpec::resolve(fb, None, None);
+                        if spec.dialect != ProviderDialect::LocalKolibry
+                            && !chain.iter().any(|x| x.id == spec.id && x.base_url == spec.base_url)
+                        {
+                            chain.push(spec);
+                        }
+                    }
+                    let mem_ctx = guard
+                        .tools
+                        .memory
+                        .as_ref()
+                        .map(|m| m.build_context_block(1800))
+                        .unwrap_or_default();
+                    match query_with_fallback(&chain, &mem_ctx, prompt) {
+                        Ok((pid, txt)) => (txt, pid),
+                        Err(_) => {
+                            let hw = KolibryEngine::hardware_profile();
+                            (
+                                KolibryEngine::synthesize_local_reply(
+                                    prompt,
+                                    band_name(outcome.winning_band),
+                                    &format_worker_mask(outcome.worker_mask),
+                                    &hw,
+                                ),
+                                "kolibry-local-fallback".to_string(),
+                            )
+                        }
+                    }
                 } else {
                     let hw = KolibryEngine::hardware_profile();
-                    KolibryEngine::synthesize_local_reply(
-                        prompt,
-                        band_name(outcome.winning_band),
-                        &format_worker_mask(outcome.worker_mask),
-                        &hw,
+                    (
+                        KolibryEngine::synthesize_local_reply(
+                            prompt,
+                            band_name(outcome.winning_band),
+                            &format_worker_mask(outcome.worker_mask),
+                            &hw,
+                        ),
+                        "kolibry-local".to_string(),
                     )
                 }
             }
@@ -306,8 +409,9 @@ impl AristoteleRuntime {
             },
             prompt,
             logs: &format!(
-                "band={} mask=0x{:02x} witness={}",
+                "band={} provider={} mask=0x{:02x} witness={}",
                 band_name(outcome.winning_band),
+                provider_used,
                 outcome.worker_mask,
                 hex_encode(&outcome.final_frame.witness_seal)
             ),
@@ -319,6 +423,7 @@ impl AristoteleRuntime {
         let latency_us = start.elapsed().as_micros().max(1) as u64;
         Ok(ChatTurnResult {
             reply,
+            provider_used,
             engram_hit: outcome.engram_hit,
             worker_mask: outcome.worker_mask,
             winning_band: band_name(outcome.winning_band),
@@ -327,6 +432,30 @@ impl AristoteleRuntime {
             world_state_hash: outcome.world_state_hash,
             latency_us,
         })
+    }
+
+    pub fn read_memory_doc(&self, doc: &str) -> Result<String, String> {
+        let guard = self.state.lock().unwrap();
+        let mem = guard
+            .tools
+            .memory
+            .as_ref()
+            .ok_or_else(|| "default memory store not configured".to_string())?;
+        mem.read_doc(doc)
+    }
+
+    pub fn append_memory_note(&self, section: &str, note: &str) -> Result<PathBuf, String> {
+        let guard = self.state.lock().unwrap();
+        let mem = guard
+            .tools
+            .memory
+            .as_ref()
+            .ok_or_else(|| "default memory store not configured".to_string())?;
+        mem.append_memory(section, note)
+    }
+
+    pub fn has_memory_store(&self) -> bool {
+        self.state.lock().unwrap().tools.memory.is_some()
     }
 
     /// Invoke a tool under strict `honest-auth` rung verification & `SPHIST/1` sealing.

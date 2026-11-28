@@ -10,4 +10,4 @@ std = ["aristotele-spherepop/std"]
 
 [dependencies]
 aristotele-spherepop = { path = "../aristotele-spherepop", default-features = false }
-kolibry-core = { path = "../../../kolibry/crates/kolibry-core" }
+kolibry-core = { git = "https://github.com/8b-is/kolibry", rev = "76a4a49ae69f3ffbf12c9b6e32eb87ae2319bf66" }

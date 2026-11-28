@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aristotele v0.2.0 — Sovereign OS-Agnostic BeeHive AI Assistant</title>
+<meta name="description" content="Zero-dependency Rust AI assistant unifying kolibry bare-metal ASM/Metal, 23 LLM providers & CLIs, MCP 2.0, A2A, OpenAI, Anthropic, persistent memory, and 8b-is projects.">
+<style>
+:root{
+  --bg:#090b0f;--bg2:#10141c;--card:#141923;--line:#232b3b;
+  --fg:#eef1f6;--muted:#9aa5b8;--gold:#f5c542;--gold2:#ffd96b;
+  --teal:#3bd6c6;--rose:#ff6b7a;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(1200px 600px at 50% -10%,rgba(245,197,66,.12),transparent 65%),var(--bg);color:var(--fg);font:16px/1.6 var(--sans)}
+a{color:var(--gold);text-decoration:none} a:hover{text-decoration:underline}
+.wrap{max-width:1120px;margin:0 auto;padding:0 24px}
+nav{display:flex;align-items:center;justify-content:space-between;padding:20px 0;border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:.02em;font-size:1.05rem;color:var(--fg)}
+.hex{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,var(--gold),#d49b17);color:#090b0f;font:800 13px var(--mono)}
+.nav-links{display:flex;gap:18px;font-size:.92rem;color:var(--muted)}
+.hero{padding:68px 0 42px;text-align:center}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;background:rgba(245,197,66,.1);border:1px solid rgba(245,197,66,.28);color:var(--gold2);font:600 .8rem var(--mono);margin-bottom:18px}
+h1{font-size:clamp(2.2rem,5vw,3.7rem);line-height:1.1;margin:0 auto 16px;max-width:860px;letter-spacing:-.02em}
+.sub{color:var(--muted);max-width:740px;margin:0 auto 30px;font-size:1.08rem}
+.install-box{max-width:780px;margin:0 auto 24px;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;text-align:left;box-shadow:0 20px 60px rgba(0,0,0,.45)}
+.tabs{display:flex;flex-wrap:wrap;background:var(--bg2);border-bottom:1px solid var(--line)}
+.tab{padding:10px 16px;font:600 .82rem var(--mono);color:var(--muted);cursor:pointer;border:none;background:none;border-bottom:2px solid transparent}
+.tab.active{color:var(--gold);border-bottom-color:var(--gold)}
+.cmd-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;font:13.5px/1.5 var(--mono);overflow-x:auto}
+.cmd-row code{white-space:nowrap;color:#e7ecf4}
+.copy-btn{flex-shrink:0;padding:7px 14px;border-radius:8px;border:1px solid rgba(245,197,66,.35);background:rgba(245,197,66,.12);color:var(--gold2);font:600 .8rem var(--mono);cursor:pointer}
+.copy-btn:hover{background:rgba(245,197,66,.22)}
+.cta-row{display:flex;justify-content:center;flex-wrap:wrap;gap:12px;margin-top:20px}
+.btn{padding:11px 20px;border-radius:10px;font-weight:700;font-size:.94rem;display:inline-block}
+.btn-primary{background:linear-gradient(135deg,var(--gold),#dfa61e);color:#090b0f}
+.btn-ghost{border:1px solid var(--line);background:var(--card);color:var(--fg)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin:46px 0}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px}
+.stat .num{font:800 1.65rem/1.2 var(--mono);color:var(--gold)}
+.stat .lbl{font-size:.86rem;color:var(--muted);margin-top:6px}
+section{padding:38px 0}
+h2{font-size:1.65rem;margin:0 0 10px;letter-spacing:-.01em}
+.sec-sub{color:var(--muted);margin:0 0 24px}
+.grid-3{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px}
+.card h3{margin:0 0 8px;font-size:1.05rem;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.tag{font:600 .72rem var(--mono);padding:3px 8px;border-radius:6px;background:rgba(59,214,198,.1);color:var(--teal);border:1px solid rgba(59,214,198,.25)}
+.tag-gold{background:rgba(245,197,66,.12);color:var(--gold2);border-color:rgba(245,197,66,.28)}
+.card p{margin:0;color:var(--muted);font-size:.92rem}
+.proto-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.proto{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:14px}
+.proto code{font:700 .85rem var(--mono);color:var(--gold2)}
+.proto div{font-size:.85rem;color:var(--muted);margin-top:4px}
+pre.term{background:#0b0e14;border:1px solid var(--line);border-radius:12px;padding:18px;overflow:auto;font:13px/1.55 var(--mono);color:#dce3ef}
+footer{margin-top:48px;padding:28px 0 42px;border-top:1px solid var(--line);color:var(--muted);font-size:.88rem;display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <div class="brand"><span class="hex">0x62</span> Aristotele <span class="tag tag-gold">v0.2.0</span></div>
+    <div class="nav-links">
+      <a href="#install">Install</a>
+      <a href="#providers">Providers</a>
+      <a href="#ecosystem">8b-is Stack</a>
+      <a href="https://github.com/8b-is/aristotele">GitHub</a>
+      <a href="https://github.com/8b-is/aristotele/releases">Releases</a>
+    </div>
+  </nav>
+
+  <header class="hero" id="install">
+    <div class="pill">Zero crates.io deps · 0 unsafe in workspace · #![no_std] core · OS-agnostic</div>
+    <h1>Sovereign BeeHive Assistant for Local Metal, Bare-Metal, and Every Cloud Provider.</h1>
+    <p class="sub">
+      One ~1 MB binary uniting <a href="https://github.com/8b-is/kolibry">kolibry</a> ASM/Metal/PM4 inference,
+      <code>0x62</code> Spherepop causal logs, <code>F_TOSS</code> 9-step routing, Hermes-inspired persistent memory
+      (<code>MEMORY.md</code> / <code>SKILL.md</code>), 23 provider presets, MCP 2.0, Anthropic, OpenAI, and Google A2A.
+    </p>
+
+    <div class="install-box">
+      <div class="tabs">
+        <button class="tab active" onclick="setInstall('unix', this)">macOS / Linux / WSL2</button>
+        <button class="tab" onclick="setInstall('win', this)">Windows (PowerShell)</button>
+        <button class="tab" onclick="setInstall('cargo', this)">Cargo (Any OS)</button>
+        <button class="tab" onclick="setInstall('nostd', this)">Bare-Metal #![no_std]</button>
+      </div>
+      <div class="cmd-row">
+        <code id="install-cmd">curl -fsSL https://raw.githubusercontent.com/8b-is/aristotele/main/scripts/install.sh | sh</code>
+        <button class="copy-btn" onclick="copyInstall()">Copy</button>
+      </div>
+    </div>
+
+    <div class="cta-row">
+      <a class="btn btn-primary" href="https://github.com/8b-is/aristotele/releases/tag/v0.2.0">Download v0.2.0</a>
+      <a class="btn btn-ghost" href="https://github.com/8b-is/aristotele">View Source on GitHub</a>
+      <a class="btn btn-ghost" href="https://github.com/8b-is/kolibry">kolibry Engine</a>
+    </div>
+  </header>
+
+  <div class="stats">
+    <div class="stat">
+      <div class="num">7.71M / sec</div>
+      <div class="lbl"><code>0x62</code> 64-byte BLAKE3 wire seals on Apple M1 Max (6.49 ms / 50k frames)</div>
+    </div>
+    <div class="stat">
+      <div class="num">0.314 µs</div>
+      <div class="lbl"><code>O(1)</code> hash-addressed Engram lookup with base-243 <code>pack5</code> fingerprints</div>
+    </div>
+    <div class="stat">
+      <div class="num">3.33 µs</div>
+      <div class="lbl">Complete <code>F_TOSS</code> 9-step BeeHive deliberation + <code>SPHIST/1</code> WAL commit</div>
+    </div>
+    <div class="stat">
+      <div class="num">23 Presets</div>
+      <div class="lbl">Kolibry, Ollama, Osaurus, OpenAI, Anthropic, Gemini, OpenRouter &amp; CLI bridges</div>
+    </div>
+  </div>
+
+  <section id="providers">
+    <h2>Every Model Provider &amp; Protocol Seam</h2>
+    <p class="sec-sub">Use your existing subscriptions, local loopback runtimes, sovereign LAN GPUs, or cloud API keys interchangeably with automatic fallback.</p>
+    <div class="proto-grid">
+      <div class="proto"><code>Local &amp; LAN HTTP</code><div><code>kolibry</code> (in-process), <code>ollama</code>, <code>osaurus</code>, <code>lmstudio</code>, <code>llamacpp</code>, <code>vllm</code>, <code>a6000.8b.is</code></div></div>
+      <div class="proto"><code>Cloud HTTPS</code><div><code>openai</code>, <code>anthropic</code>, <code>gemini</code>, <code>openrouter</code>, <code>nous</code>, <code>deepseek</code>, <code>groq</code>, <code>xai</code>, <code>mistral</code>, <code>together</code>, <code>fireworks</code>, <code>github</code></div></div>
+      <div class="proto"><code>Subscription CLIs</code><div>Hermes-style zero-API-billing bridges: <code>cli:claude</code>, <code>cli:gemini</code>, <code>cli:codex</code>, <code>cli:ollama</code></div></div>
+      <div class="proto"><code>Multi-Protocol Server</code><div><code>/v1/chat/completions</code> (OpenAI), <code>/v1/messages</code> (Anthropic), <code>/mcp</code> + <code>stdio</code> (MCP 2.0), <code>/a2a</code>, <code>/v1/webhook</code>, Web UI</div></div>
+    </div>
+  </section>
+
+  <section id="memory">
+    <h2>Hermes-Style Persistent Memory &amp; Sovereign Safety</h2>
+    <p class="sec-sub">Automatic initialization in <code>~/.aristotele</code> (or <code>ARISTOTELE_HOME</code>) with cryptographic <code>honest-auth</code> gates.</p>
+    <div class="grid-3">
+      <div class="card">
+        <h3>MEMORY / USER / SOUL <span class="tag">Default Memory</span></h3>
+        <p>Persistent Markdown memory bootstrapped via <code>aristotele setup</code>, injected cleanly into prompts and searchable via <code>aristotele memory search</code> and MCP resources.</p>
+      </div>
+      <div class="card">
+        <h3>SPHIST/1 + honest-auth <span class="tag">4-Rung Policy</span></h3>
+        <p>Chain-of-thought carries zero authority. Commands require valid <code>Rung0..3</code> witnesses plus <code>policy.json</code> checks; <code>REFUSE</code> preserves world state.</p>
+      </div>
+      <div class="card">
+        <h3>HIVE-RL Originist Loop <span class="tag">g=0 Only</span></h3>
+        <p>Exports witness-verified sessions into <code>SKILL.md</code> cards, immutable 1.58-bit <code>.ospop</code> capsules, and ShareGPT <code>trajectories.jsonl</code> without synthetic drift.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="ecosystem">
+    <h2>Wired <code>8b-is</code> Sovereign Stack</h2>
+    <p class="sec-sub">Built to compose cleanly with the broader <code>8b-is</code> open-source Rust &amp; assembly ecosystem.</p>
+    <div class="grid-3">
+      <div class="card">
+        <h3><a href="https://github.com/8b-is/kolibry">8b-is/kolibry</a> <span class="tag tag-gold">In-Process</span></h3>
+        <p>Pure bare-metal ASM (NEON/SDOT, AVX2/AVX-512), Metal &amp; CUDA/PM4 quantized inference + 1.6-bpw <code>omnispherepop</code> <code>pack5</code>.</p>
+      </div>
+      <div class="card">
+        <h3><a href="https://github.com/8b-is/smart-tree">8b-is/smart-tree</a> <span class="tag">MCP + .m8</span></h3>
+        <p>MEM8 quantum AST context tools synced with Aristotele's <code>.aye_consciousness.m8</code> export and bidirectional MCP client.</p>
+      </div>
+      <div class="card">
+        <h3><a href="https://github.com/8b-is/crabcc">8b-is/crabcc</a> <span class="tag">MCP Tool</span></h3>
+        <p>Rust + SQLite + Tantivy + tree-sitter symbol index integrated natively as <code>crabcc_query</code> (47–4400x faster than grep).</p>
+      </div>
+      <div class="card">
+        <h3><a href="https://github.com/8b-is/smart-vault">8b-is/smart-vault</a> <span class="tag">Second Brain</span></h3>
+        <p><code>#![no_std]</code>+ASM Obsidian memory graph interoperable with <code>MEMORY.md</code> and <code>SKILL.md</code> knowledge stores.</p>
+      </div>
+      <div class="card">
+        <h3><a href="https://github.com/8b-is/spherepop-kernel">spherepop-kernel</a> &amp; <a href="https://github.com/8b-is/wupz">wupz</a> <span class="tag tag-gold">Kernel</span></h3>
+        <p>Deterministic <code>POP / REFUSE / BIND / COLLAPSE</code> reduction history paired with cache-line-aligned 64-byte <code>0x62</code> seals.</p>
+      </div>
+      <div class="card">
+        <h3><a href="https://github.com/8b-is/RustyNanoKVM">RustyNanoKVM</a> &amp; <a href="https://github.com/8b-is/substack-mcp-rs">substack-mcp-rs</a> <span class="tag">MCP Peers</span></h3>
+        <p>Connect remote IP-KVM hardware control and Substack MCP 2.0 servers directly through capability-gated <code>aristotele mcp-call</code>.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Observed Doctor Output (Apple M1 Max, <code>macos/aarch64</code>)</h2>
+<pre class="term">$ aristotele doctor
+Aristotele Doctor (v0.2.0)
+  Platform:  os=macos arch=aarch64 cpu=aarch64-neon-4row-sdot gpu=apple-metal-lut-1cb (metal=true) threads=10
+  Home dir:  ~/.aristotele (initialized)
+  WAL audit: OK (6 events, 2 collapses, 0 refused)
+  Providers: 7/23 ready [kolibry, ollama, llamacpp, vllm, cli:claude, cli:gemini, cli:ollama]
+  8b-is:     10/13 active (kolibry, ospop, smart-tree, smart-vault, crabcc, MLX-QUANT, spherepop-kernel, wupz, kompress-ultra, ayeos)</pre>
+  </section>
+
+  <footer>
+    <div>Apache-2.0 License · <a href="https://github.com/8b-is">github.com/8b-is</a></div>
+    <div>Built with zero <code>crates.io</code> runtime dependencies.</div>
+  </footer>
+</div>
+
+<script>
+const CMDS = {
+  unix: "curl -fsSL https://raw.githubusercontent.com/8b-is/aristotele/main/scripts/install.sh | sh",
+  win:  "irm https://raw.githubusercontent.com/8b-is/aristotele/main/scripts/install.ps1 | iex",
+  cargo:"cargo install --git https://github.com/8b-is/aristotele aristotele-cli && aristotele setup",
+  nostd:"RUSTFLAGS=\"\" cargo check --target aarch64-unknown-none -p aristotele-spherepop -p aristotele-beehive -p aristotele-hiverl --no-default-features"
+};
+function setInstall(k, btn){
+  document.querySelectorAll('.tab').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('install-cmd').textContent = CMDS[k];
+}
+function copyInstall(){
+  const txt = document.getElementById('install-cmd').textContent;
+  navigator.clipboard.writeText(txt).then(()=>{
+    const b = document.querySelector('.copy-btn');
+    b.textContent = 'Copied!';
+    setTimeout(()=>b.textContent='Copy', 1500);
+  });
+}
+</script>
+</body>
+</html>

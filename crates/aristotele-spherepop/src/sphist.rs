@@ -306,6 +306,43 @@ impl<const MAX_EVENTS: usize> SphistLedger<MAX_EVENTS> {
             world_state_hash: expected_world,
         })
     }
+
+    /// Resume ledger state monotonically from previously persisted verified entries.
+    pub fn hydrate_from_verified(
+        &mut self,
+        entries: &[(SphistRecord, &[u8])],
+        key: &[u8; 32],
+    ) -> Result<ReplaySummary, SphistError> {
+        if !self.is_empty() {
+            return Err(SphistError::InvalidSequence {
+                expected: 0,
+                got: self.len() as u64,
+            });
+        }
+        #[cfg(not(feature = "std"))]
+        if entries.len() > MAX_EVENTS {
+            return Err(SphistError::LedgerFull);
+        }
+
+        let summary = replay_slice(key, entries)?;
+        for (rec, _) in entries {
+            #[cfg(not(feature = "std"))]
+            {
+                self.records[self.len] = Some(*rec);
+                self.len += 1;
+            }
+            #[cfg(feature = "std")]
+            {
+                self.records.push(*rec);
+            }
+        }
+        self.audit_head = summary.audit_head;
+        self.world_state_hash = summary.world_state_hash;
+        self.committed_ops = summary.committed_ops;
+        self.refused_ops = summary.refused_ops;
+        self.collapse_count = summary.collapse_count;
+        Ok(summary)
+    }
 }
 
 /// Replay an arbitrary slice of decoded `SPHIST/1` records and payloads without fixed capacity.
@@ -656,6 +693,73 @@ mod tests {
         let (_, bad_replay) = wal::SphistWal::read_all_and_verify(&tmp, &bad_key).unwrap();
         assert_eq!(bad_replay, Err(SphistError::InvalidWitnessSeal { seq: 0 }));
 
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn wal_multisession_hydrate_resume() {
+        let key = [0x88u8; 32];
+        let tmp =
+            std::env::temp_dir().join(format!("aristotele_sphist_resume_{}.wal", std::process::id()));
+        let _ = std::fs::remove_file(&tmp);
+
+        {
+            let mut l1 = SphistLedger::<16>::new();
+            let r0 = l1
+                .append(
+                    &key,
+                    FrameParams {
+                        op: SpherepopOp::Pop,
+                        worker_mask: WORKER_LATENT,
+                        origin_gen: 0,
+                        toss_freedom: 8,
+                        scale_q16: 64,
+                        bfp64_fold: 1,
+                        parent_sphist: [0u8; 24],
+                    },
+                    100,
+                    b"turn1",
+                )
+                .unwrap();
+            let mut wal = wal::SphistWal::open_or_create(&tmp).unwrap();
+            wal.append_entry(&r0, b"turn1").unwrap();
+        }
+
+        // Reopen WAL in second session, hydrate ledger, append seq=1
+        {
+            let (entries, _) = wal::SphistWal::read_all_and_verify(&tmp, &key).unwrap();
+            let borrowed: Vec<(SphistRecord, &[u8])> = entries
+                .iter()
+                .map(|e| (e.record, e.payload.as_slice()))
+                .collect();
+            let mut l2 = SphistLedger::<16>::new();
+            l2.hydrate_from_verified(&borrowed, &key).unwrap();
+            let r1 = l2
+                .append(
+                    &key,
+                    FrameParams {
+                        op: SpherepopOp::Collapse,
+                        worker_mask: WORKER_LATENT | WORKER_ENGRAM,
+                        origin_gen: 0,
+                        toss_freedom: 1,
+                        scale_q16: 64,
+                        bfp64_fold: 2,
+                        parent_sphist: [0u8; 24],
+                    },
+                    101,
+                    b"turn2",
+                )
+                .unwrap();
+            assert_eq!(r1.seq, 1);
+            let mut wal = wal::SphistWal::open_or_create(&tmp).unwrap();
+            wal.append_entry(&r1, b"turn2").unwrap();
+        }
+
+        let (all_entries, verify) = wal::SphistWal::read_all_and_verify(&tmp, &key).unwrap();
+        assert_eq!(all_entries.len(), 2);
+        let sum = verify.unwrap();
+        assert_eq!(sum.collapse_count, 1);
         let _ = std::fs::remove_file(&tmp);
     }
 }

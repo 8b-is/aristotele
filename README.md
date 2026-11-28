@@ -1,128 +1,104 @@
-# Aristotele — Sovereign OS-Agnostic BeeHive Assistant
+# Aristotele `v0.2.0` — Sovereign OS-Agnostic BeeHive AI Assistant
 
-Aristotele is an **OS-agnostic**, zero-`crates.io`-dependency, 100%-safe-Rust (`0 unsafe` lines in `aristotele/crates`) sovereign AI assistant unifying:
+[![CI](https://github.com/8b-is/aristotele/actions/workflows/ci.yml/badge.svg)](https://github.com/8b-is/aristotele/actions/workflows/ci.yml)
+[![Release](https://github.com/8b-is/aristotele/actions/workflows/release.yml/badge.svg)](https://github.com/8b-is/aristotele/actions/workflows/release.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-f5c542.svg)](LICENSE)
 
-1. **AyeFire Ingress (`aristotele-ayefire`)** — Drop-in OpenAI-compatible HTTP/1.1 + SSE daemon (`127.0.0.1:1337`), bidirectional **MCP (Model Context Protocol) JSON-RPC 2.0** server (`stdio` + `/mcp`) & `stdio` client (`mcp-call`), `honest-auth` 4-rung capability enforcement, and jailed cross-platform workspace tools.
-2. **BeeHive Coordinator (`aristotele-beehive`)** — Nine-step monotone attenuation scheduler `F_TOSS = [8, 7, 6, 5, 4, 4, 3, 2, 1]` holding a co-existence plateau at `F_4 = F_5 = 4` across heterogeneous streams (`LATENT` MEM|8 integer wave router via Sinkhorn `mHC`, `O(1)` hash-addressed `EngramTable` backed by base-243 `pack5`, `SPARSE` RLVR sensitivity advisor, and optional `GEMMA`/`LL` OpenAI-compatible co-op providers) before cooling to `F_8 = 1`.
-3. **Kolibry + `omnispherepop` Engine (`aristotele-engine`)** — OS-agnostic bridge into [kolibry](../kolibry) bare-metal SIMD/inline assembly (`aarch64` NEON/SDOT, `x86_64` AVX2/AVX-512), Apple Silicon Metal GPU `pack5` / 2-bit ALU kernels, AMD CDNA3 PM4 ring, and zero-copy `GGUF` v2/v3 & `Safetensors` inspection via portable `ReadAt`.
-4. **Spherepop Causal Kernel (`aristotele-spherepop`)** — `#![no_std]` pure-Rust BLAKE3-256 keyed MAC engine, 64-byte cache-line-aligned `0x62` witness frames (`BeehiveLitanyFrame64`), and append-only `SPHIST/1` event ledger + persistent WAL where `REFUSE` advances the cryptographic audit head without mutating world state.
-5. **HIVE-RL Compaction & Capsules (`aristotele-hiverl`)** — `Originist` (`g = 0` + verified `0x62` witness) trace gating + `Archivist` asymmetric `T_crit` trace compaction emitting Hermes-compatible `SKILL.md` cards and immutable `OSPOP1` 1.58-bit `pack5` capsules.
+**Landing Page:** <https://8b-is.github.io/aristotele/>
 
-## Architecture
+Aristotele is a **zero-`crates.io`-dependency, `0 unsafe` (in `aristotele/crates`), OS-agnostic** Rust 2024 sovereign AI assistant combining:
 
-```mermaid
-flowchart LR
-    U[CLI / OpenAI Client / MCP Peer] --> AF[aristotele-ayefire\nHTTP :1337 + MCP + Tools]
-    AF --> AUTH{honest-auth\nRung 0..3}
-    AUTH -- Insufficient / Tampered --> REF[Spherepop::Refuse\nAudit Advances, World Invariant]
-    AUTH -- Valid Witness --> BH[aristotele-beehive\nF_TOSS 8..4,4..1 + Engram O(1)]
-    BH --> SP[aristotele-spherepop\n0x62 Frame + SPHIST/1 WAL]
-    BH --> ENG[aristotele-engine\nkolibry ASM / Metal / PM4 + ospop pack5]
-    BH -. Co-op Rung 3 .-> LLM[Ollama / Osaurus / llama.cpp / a6000.8b.is]
-    SP -- Originist g=0 Only --> RL[aristotele-hiverl\nSKILL.md + OSPOP1 pack5 Capsule]
+1. **Easy One-Command Install (`macOS` / `Linux` / `Windows` / `Cargo` / `#![no_std]`):** Self-contained binary (~1.0 MiB on `macos/aarch64`) backed by pinned Git integration with [`8b-is/kolibry`](https://github.com/8b-is/kolibry).
+2. **23 Built-In Model Providers Across 4 Transports:**
+   - **In-Process:** `kolibry` (`#![no_std]` ASM NEON/AVX + Metal/CUDA/PM4) & `O(1)` `EngramTable`
+   - **Local / LAN HTTP:** `ollama`, `osaurus`, `lmstudio`, `llamacpp`, `vllm`, `a6000` (`a6000.8b.is`)
+   - **Cloud HTTPS (OS `curl`):** `openai`, `anthropic` (`/v1/messages`), `gemini` (`:generateContent`), `openrouter`, `nous`, `deepseek`, `groq`, `xai`, `mistral`, `together`, `fireworks`, `github`
+   - **Subscription CLI Bridges (Hermes-style zero API billing):** `cli:claude`, `cli:gemini`, `cli:codex`, `cli:ollama`
+   - Automatic fallback chains + any custom `http(s)://...` endpoint.
+3. **Default Persistent Memory & Governance Policy (Hermes + `smart-vault` + `agent-assembly` inspired):**
+   - Bootstraps `MEMORY.md`, `USER.md`, `SOUL.md`, `config.json`, `policy.json`, `sessions/`, and `skills/` inside `$ARISTOTELE_HOME` / `~/.aristotele` (or `%USERPROFILE%\.aristotele`).
+   - Synchronizes `.aye_consciousness.m8` for `8b-is/smart-tree` & `8b-is/smart-vault`.
+   - Enforces `honest-auth` 4-rung capabilities + `policy.json` allowlist/denylist before subprocess execution.
+4. **Multi-Protocol Server (`127.0.0.1:1337`) & Bidirectional MCP 2.0:**
+   - `GET /` (Sovereign Web Console), `POST /v1/chat/completions` (OpenAI JSON + SSE), `POST /v1/messages` (Anthropic Messages API), `POST /mcp` & `stdio` (MCP 2.0), `GET /.well-known/agent.json` & `POST /a2a` (Google A2A), `POST /v1/webhook`, `GET /v1/providers`, `GET /v1/ecosystem`, `GET,POST /v1/memory`, `GET /v1/sphist`, `GET,POST /v1/engram`.
+5. **Wired `8b-is` Sovereign Ecosystem (`aristotele ecosystem`):**
+   - Live probing and wiring for `kolibry`, `omnispherepop`, `smart-tree`, `smart-vault`, `crabcc`, `MLX-QUANT`, `spherepop-kernel`, `wupz`, `kompress-ultra`, `RustyNanoKVM`, `substack-mcp-rs`, `colibri` / `ayeos`, `rustybox`, and `zeno`.
+
+## One-Command Installation
+
+**macOS / Linux / WSL2:**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/8b-is/aristotele/main/scripts/install.sh | sh
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/8b-is/aristotele/main/scripts/install.ps1 | iex
+```
+
+**Cargo (Any OS with Rust 1.85+ / Edition 2024):**
+
+```sh
+cargo install --git https://github.com/8b-is/aristotele aristotele-cli
+aristotele setup
+```
+
+## Quick Start
+
+```sh
+# Bootstrap ~/.aristotele memory, config, policy, and .aye_consciousness.m8
+aristotele setup
+
+# Inspect hardware, WAL integrity, available providers, and 8b-is CLI binaries
+aristotele doctor
+aristotele providers
+aristotele ecosystem
+
+# Manage default persistent memory
+aristotele memory add --section Architecture "Use kolibry pack5 on resilient layers"
+aristotele memory search "pack5"
+aristotele memory show
+
+# Single-shot or persistent REPL with monotonic multi-session SPHIST/1 WAL resume
+aristotele ask "inspect workspace architecture"
+aristotele chat
+
+# Audit causal SPHIST/1 WAL & synthesize Originist g=0 HIVE-RL outputs (SKILL.md + .ospop + trajectories.jsonl)
+aristotele audit
+aristotele hive-rl --skill architecture-probe
+
+# Start multi-protocol server (Console + OpenAI + Anthropic + MCP + A2A + Webhook)
+aristotele serve --bind 127.0.0.1:1337 --rung 3
 ```
 
 ## Workspace Crates
 
-| Crate | `#![no_std]` | External `crates.io` Deps | Role |
+| Crate | `#![no_std]` | External `crates.io` Deps | Responsibility |
 |---|---|---|---|
-| [`aristotele-spherepop`](crates/aristotele-spherepop/src/lib.rs) | Core + optional `std` WAL | `0` | BLAKE3-256, `0x62` 64-byte wire seals, `honest-auth` Rung 0–3, `SPHIST/1` replay & WAL |
-| [`aristotele-beehive`](crates/aristotele-beehive/src/lib.rs) | Core + optional `std` store | `0` | `F_TOSS` 9-step scheduler, `EngramTable` (`pack5`), MEM\|8 Sinkhorn wave router, sensitivity gate |
-| [`aristotele-hiverl`](crates/aristotele-hiverl/src/lib.rs) | Core + optional `std` I/O | `0` | `Originist` (`g=0`) gate, `T_crit` compaction, `SKILL.md` + `OSPOP1` `pack5` capsule export |
-| [`aristotele-engine`](crates/aristotele-engine/src/lib.rs) | `std` | `0` | Cross-OS `ReadAt` (`unix`/`windows`/fallback), GGUF/Safetensors inspector, `kolibry` CPU+Metal probe |
-| [`aristotele-ayefire`](crates/aristotele-ayefire/src/lib.rs) | `std` | `0` | RFC-8259 JSON, HTTP/1.1 + SSE server/client, OpenAI `/v1/chat/completions`, MCP server & stdio client |
-| [`aristotele-cli`](crates/aristotele-cli/src/main.rs) | `std` | `0` | `aristotele` binary (`verify`, `bench`, `ask`, `chat`, `serve`, `mcp`, `mcp-call`, `audit`, `hive-rl`) |
+| [`aristotele-spherepop`](crates/aristotele-spherepop/src/lib.rs) | Core + optional `std` WAL | `0` | BLAKE3-256, `0x62` 64-byte seals, `honest-auth` Rung 0–3, `SPHIST/1` replay, hydration & WAL |
+| [`aristotele-beehive`](crates/aristotele-beehive/src/lib.rs) | Core + optional `std` store | `0` | `F_TOSS` 9-step scheduler, `EngramTable` (`pack5`), MEM\|8 Sinkhorn router, sensitivity gate |
+| [`aristotele-hiverl`](crates/aristotele-hiverl/src/lib.rs) | Core + optional `std` I/O | `0` | `Originist` (`g=0`) gate, `T_crit` compaction, `SKILL.md` + `OSPOP1` `.ospop` + ShareGPT `trajectories.jsonl` |
+| [`aristotele-engine`](crates/aristotele-engine/src/lib.rs) | `std` | `0` | Cross-OS `ReadAt`, GGUF/Safetensors inspection, `8b-is/kolibry` CPU ASM + Metal/PM4 `pack5` |
+| [`aristotele-ayefire`](crates/aristotele-ayefire/src/lib.rs) | `std` | `0` | 23-provider router, `MemoryStore`, `PolicyConfig`, `8b-is` ecosystem probe, multi-protocol server & MCP 2.0 |
+| [`aristotele-cli`](crates/aristotele-cli/src/main.rs) | `std` | `0` | Unified CLI (`setup`, `doctor`, `providers`, `ecosystem`, `memory`, `ask`, `chat`, `serve`, `mcp`, `mcp-call`, `audit`, `hive-rl`, `verify`, `bench`) |
 
-## Build & Cross-Platform Matrix
+## Cross-Platform Verification Matrix
 
-```bash
-# Build release binary (~889 KiB on macOS ARM64)
-cargo build --release -p aristotele-cli
-
-# Run test suite & strict clippy
+```sh
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-
-# Bare-metal embedded #![no_std] check (zero std, zero heap allocations)
-RUSTFLAGS="" cargo check --target aarch64-unknown-none \
-  -p aristotele-spherepop -p aristotele-beehive -p aristotele-hiverl --no-default-features
-
-# Linux static musl cross-check & x86_64 check
+RUSTFLAGS="" cargo check --target aarch64-unknown-none -p aristotele-spherepop -p aristotele-beehive -p aristotele-hiverl --no-default-features
 RUSTFLAGS="" cargo check --target aarch64-unknown-linux-musl --workspace
 RUSTFLAGS="" cargo check --target x86_64-apple-darwin --workspace
 ```
 
-Windows targets compile using standard `std::net::TcpStream` and `std::os::windows::fs::FileExt::seek_read` in [`portable_io.rs`](crates/aristotele-engine/src/portable_io.rs).
+## Observed `v0.2.0` Release Benchmark (`macos/aarch64`, Apple M1 Max)
 
-## Quick Start
+Measured directly via `aristotele bench` (`aarch64-neon-4row-sdot`, `apple-metal-lut-1cb`):
 
-```bash
-# 1. Verify BLAKE3 vectors, 0x62 witness seals, F_TOSS + REFUSE invariance, and Metal/CPU parity
-aristotele verify
-
-# 2. Ask locally with persistent SPHIST/1 audit WAL
-aristotele ask "inspect workspace architecture" --wal ./session.wal
-
-# 3. Cryptographically replay & verify the WAL
-aristotele audit ./session.wal
-
-# 4. Compact Originist (g=0) verified traces into Hermes SKILL.md + 1.58-bit pack5 capsule
-aristotele hive-rl --wal ./session.wal --out ./skills --skill architecture-probe
-```
-
-### OpenAI-Compatible & Co-Op Daemon (`127.0.0.1:1337`)
-
-```bash
-# Sovereign local server (Rung 1 workspace read-only tools enabled)
-aristotele serve --bind 127.0.0.1:1337 --rung 1 --wal ./aristotele.wal
-
-# Or bridge co-op LLMs (Ollama, Osaurus, llama.cpp, LAN GPU node) at Rung 3:
-aristotele serve \
-  --bind 127.0.0.1:1337 \
-  --rung 3 \
-  --provider http://127.0.0.1:11434/v1 \
-  --model qwen2.5-coder:14b
-```
-
-Exposed HTTP routes:
-- `GET /health` — hardware profile, active `kolibry` backend, `SPHIST/1` event count, `audit_head`
-- `GET /v1/models` — OpenAI model list (`aristotele-beehive`, `kolibry-pack5`)
-- `POST /v1/chat/completions` — OpenAI chat completions (`"stream": false` JSON or `"stream": true` SSE)
-- `POST /mcp` — HTTP MCP JSON-RPC 2.0 endpoint
-- `GET /v1/sphist` — live `SPHIST/1` replay verification summary
-- `GET,POST /v1/engram` — query or promote verified entries into the `O(1)` Engram table
-
-### Bidirectional MCP Usage
-
-Run Aristotele as a `stdio` MCP server (Cursor, Claude Desktop, OpenCode, etc.):
-
-```json
-{
-  "mcpServers": {
-    "aristotele": {
-      "command": "/path/to/aristotele",
-      "args": ["mcp", "--workspace", "/path/to/repo", "--rung", "1"]
-    }
-  }
-}
-```
-
-Or invoke any external stdio MCP server (e.g., `smart-tree` or another `aristotele` node) from Aristotele under `Rung2ToolExec` capability gating:
-
-```bash
-aristotele mcp-call \
-  --cmd smart-tree --arg --mcp \
-  --tool overview \
-  --json '{"path":"."}' \
-  --rung 2 \
-  --wal ./mcp.wal
-```
-
-## Observed Release Benchmark (Apple M1 Max, `macos/aarch64`)
-
-Measured directly with `aristotele bench` (`release` profile, `aarch64-neon-4row-sdot`, `apple-metal-lut-1cb`):
-
-- **`0x62` Wire Seals (`BeehiveLitanyFrame64`):** `50,000` frames in `6.26 ms` (**7,983,235 frames/s**)
-- **`O(1)` Engram Lookup (`pack5` verified):** `20,000/20,000` hits at **0.312 µs/lookup**
-- **`F_TOSS` 9-step Coordinator + `SPHIST/1` Commit:** `1,000` rounds at **3.31 µs/deliberation** (`3,000` ledger events)
-- **`Kolibry` `1024x4096` Ternary / `ospop` `pack5`:** `820 KiB` `pack5` footprint | CPU 2-bit: `131.3 µs` | CPU `pack5`: `509.5 µs` | Metal GPU `pack5`: `2523.834 µs` | `max_err = 0.00000`
+- **`0x62` Wire Seals (`BeehiveLitanyFrame64`):** `50,000` frames in `6.49 ms` (**7,708,169 frames/s**)
+- **`O(1)` Engram Lookup (`pack5` verified):** `20,000/20,000` hits at **0.314 µs/lookup**
+- **`F_TOSS` 9-step Coordinator + `SPHIST/1` Commit:** `1,000` rounds at **3.33 µs/deliberation**
+- **`Kolibry` `1024x4096` Ternary / `ospop` `pack5`:** `820 KiB` `pack5` | CPU 2-bit: `128.6 µs` | CPU `pack5`: `560.2 µs` | Metal GPU `pack5`: `3173.125 µs` | `max_err = 0.00000`

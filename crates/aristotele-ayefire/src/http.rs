@@ -46,6 +46,16 @@ impl HttpResponse {
         }
     }
 
+    pub fn html(status: u16, body: &str) -> Self {
+        Self {
+            status,
+            status_text: reason_phrase(status),
+            content_type: "text/html; charset=utf-8",
+            extra_headers: Vec::new(),
+            body: body.as_bytes().to_vec(),
+        }
+    }
+
     pub fn sse(body: String) -> Self {
         Self {
             status: 200,
