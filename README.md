@@ -1,7 +1,7 @@
-# Aristotele `v0.8.0` — Hybrid AI Studio, Ternary Kernels & Hardened Local Runtime
+# Aristotele `v0.8.1` - Hybrid AI Studio, Ternary Kernels & Hardened Local Runtime
 
 [![CI](https://github.com/8b-is/aristotele/actions/workflows/ci.yml/badge.svg)](https://github.com/8b-is/aristotele/actions/workflows/ci.yml)
-[![Release](https://github.com/8b-is/aristotele/actions/workflows/release.yml/badge.svg)](https://github.com/8b-is/aristotele/releases/tag/v0.8.0)
+[![Release](https://github.com/8b-is/aristotele/actions/workflows/release.yml/badge.svg)](https://github.com/8b-is/aristotele/releases/tag/v0.8.1)
 [![Pages](https://img.shields.io/badge/Site-8b--is.github.io%2Faristotele-f3c247.svg)](https://8b-is.github.io/aristotele/)
 [![Live Studio](https://img.shields.io/badge/Live_Hybrid_Studio-ailogic--74fae.web.app-3bd6c6.svg)](https://ailogic-74fae.web.app)
 [![Security](https://img.shields.io/badge/Security-SEC--01_to_SEC--07_Audited-3bd6c6.svg)](SECURITY.md)
@@ -185,6 +185,16 @@ Measured directly via `aristotele verify` and `aristotele bench` (`aarch64-neon-
 ### DyadLang Hybrid MoE & AyeFire `Q16.16` Verification (`docs/dyad/`)
 
 Formal `.dyad` models (`AristoteleHybridMoE` 4-tier request flow conservation + `AyeFireThermalGovernor` 2-state thermal governor) lowered to `ModelingToolkit.jl` and a `#![no_std]` zero-float `Q16.16` simultaneous Euler Rust kernel with ties-to-even `q16_shr16_rne` (`0` ULPs drift vs host simulation) live in [`docs/dyad/`](docs/dyad/README.md) and [`docs/dyad/ayefire_governor_q16.rs`](docs/dyad/ayefire_governor_q16.rs).
+
+### Aristotele x `g8t.is` Zero-Float Capsules (`v0.8.1`)
+
+Verified pure-Rust capsules published on [`https://g8t.is/g8t/leaderboard`](https://g8t.is/g8t/leaderboard) (full receipts in [`g8t.md`](g8t.md)):
+
+| Capsule | Signature | `g8t.is` ID | Cycles/Op (`p/q`) | Reward |
+|---|---|---|---|---|
+| `aristotele_ftoss_atten_q16` | `(u64)->u64` | `780d41ccdd775f11e078a7da0c16f193` | `2225333/400000` | `500 FKN` |
+| `aristotele_maple_tq1_dot_i32` | `(u8,i32,i32,i32,i32,i32)->i32` | `df2239d37931f33ae8dfb56871a738e9` | `1/1` | `500 FKN` |
+| `aristotele_swiglu_clamp7_q16` | `(i64,i64)->i64` | `219950acd33ac956c682021d2f82e771` | `1/1` | `500 FKN` |
 
 <p align="center">
   <img src="docs/dyad/aristotele_hybrid_graph.svg" alt="Aristotele Hybrid MoE Dyad System Graph" width="860">
