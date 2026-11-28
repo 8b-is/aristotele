@@ -171,7 +171,7 @@ Some internal identifier names (such as `aristotele-spherepop` and `SpherepopOp`
 
 ---
 
-## Observed `v0.7.1` Verification & Benchmarks (`macos/aarch64`, Apple M1 Max)
+## Observed `v0.8.0` Verification & Benchmarks (`macos/aarch64`, Apple M1 Max)
 
 Measured directly via `aristotele verify` and `aristotele bench` (`aarch64-neon-4row-sdot`, `apple-metal-lut-1cb`):
 
@@ -180,6 +180,14 @@ Measured directly via `aristotele verify` and `aristotele bench` (`aarch64-neon-
 - **Heuristic `F_TOSS` 9-step Route + `SPHIST/1` Log:** `1,000` rounds at **3.18 µs/round** (`events=3000`)
 - **`Kolibry` `1024x4096` Weight Slice / `ospop` `pack5`:** `820 KiB` `pack5` | CPU 2-bit: `127.3 µs` | CPU `pack5`: `526.8 µs` | Metal GPU `pack5`: `3985.458 µs` | `max_err = 0.00000`
 - **Maple 20B-A1B Ternary MoE Slice (`8/256` Experts, `SWA-512` `3:1`):** `820 KiB` `pack5` vs `864 KiB` `TQ1_0` vs `1056 KiB` `TQ2_0` vs `8192 KiB` `FP16` | CPU `pack5`: `704.3 µs` | CPU 2-bit: `126.4 µs` | `max_err = 0.00000`
+
+### DyadLang Hybrid MoE & AyeFire `Q16.16` Verification (`docs/dyad/`)
+
+Formal `.dyad` models (`AristoteleHybridMoE` 4-tier request flow conservation + `AyeFireThermalGovernor` 2-state thermal governor) lowered to `ModelingToolkit.jl` and a `#![no_std]` zero-float `Q16.16` simultaneous Euler Rust kernel with ties-to-even `q16_shr16_rne` (`0` ULPs drift vs host simulation) live in [`docs/dyad/`](docs/dyad/README.md) and [`docs/dyad/ayefire_governor_q16.rs`](docs/dyad/ayefire_governor_q16.rs).
+
+<p align="center">
+  <img src="docs/dyad/aristotele_hybrid_graph.svg" alt="Aristotele Hybrid MoE Dyad System Graph" width="860">
+</p>
 
 ---
 

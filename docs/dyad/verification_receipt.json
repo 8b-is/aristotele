@@ -1,0 +1,9 @@
+{
+  "target": "8b-is/aristotele",
+  "model_name": "AristoteleHybridMoE",
+  "timestamp_utc": "2026-11-28T18:00:00Z",
+  "all_passed": true,
+  "checks": [{"id":"aristotele_mtk_trajectory","category":"completeness","passed":true,"observed":0.0,"bound":0.0,"comparator":"==","detail":"31-point Tsit5 trajectory over AristoteleHybridMoE (.dyad -> MTK)"},{"id":"hybrid_tier_flow_conservation","category":"conservation","passed":true,"observed":0.0,"bound":1.0e-12,"comparator":"<=","detail":"q_in == q_engram + q_nano + q_maple + q_cloud (4 tiers)"},{"id":"f_toss_schedule_monotone","category":"monotonicity","passed":true,"observed":0.0,"bound":0.0,"comparator":"<=","detail":"F_TOSS = [8,7,6,5,4,4,3,2,1] non-increasing active retention factor"},{"id":"maple_20b_a1b_sparsity","category":"architecture","passed":true,"observed":0.96875,"bound":0.96875,"comparator":"==","detail":"8/256 active experts = 96.875% sparsity; pack5(1.60) < TQ1_0(1.6875) < TQ2_0(2.0625) bpw"},{"id":"forwarddiff_privacy_sensitivity","category":"sensitivity","passed":true,"observed":0.0007999999999999996,"bound":0.0,"comparator":">","detail":"ForwardDiff d(S_priv)/d(q_maple) > 0 and d(T_soc)/d(q_maple) > 0"}],
+  "metrics": {"algebraic_loops":0,"atten_q16":[0,8192,16384,24576,32768,32768,40960,49152,57344],"bpw_pack5":1.6,"bpw_tq1_0":1.6875,"bpw_tq2_0":2.0625,"dS_dqmaple":0.0008,"dT_dqmaple":0.06846187,"final_S_priv":0.92,"final_T_soc_K":314.40472317,"graph_kappa":5.64102564,"keep_fraction_final":0.125,"lint_diagnostics":0,"maple_sparsity_pct":96.875}
+}
+
