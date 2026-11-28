@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Aristotele x Firebase AI Logic Hybrid Studio, Auth, Firestore, Web Push & BigQuery/Logging (#BuildHybridAI 2026)",
   "scripts": {
-    "check": "node --check src/firebase-env.js && node --check src/auth.js && node --check src/firestore-store.js && node --check src/observability.js && node --check src/hybrid-router.js && node --check public/firebase-messaging-sw.js",
+    "check": "node --check src/firebase-env.js && node --check src/auth.js && node --check src/firestore-store.js && node --check src/observability.js && node --check src/hybrid-router.js && node --check public/firebase-messaging-sw.js && node --check tests/e2e-studio.mjs",
+    "test:e2e": "node tests/e2e-studio.mjs",
     "serve": "npx -y firebase-tools@latest emulators:start --only hosting,auth,firestore --project dev",
     "dev:emulators": "npx -y firebase-tools@latest emulators:start --only auth,firestore,hosting --project dev",
     "deploy:auth": "npx -y firebase-tools@latest deploy --only auth --project prod",

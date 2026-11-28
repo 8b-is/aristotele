@@ -187,6 +187,9 @@ section.sec{padding:36px 0;border-top:1px solid rgba(38,50,72,.55)}
 .sec-head p{margin:0;color:var(--muted);max-width:70ch}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
 .grid.two{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+.grid>*,.grid.two>*,.hero>*,.panel,.card{min-width:0}
+code{overflow-wrap:anywhere}
+@media(max-width:600px){.grid.two{grid-template-columns:1fr}.stats-bar{grid-template-columns:repeat(2,1fr)}}
 .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:18px;display:flex;flex-direction:column;gap:8px}
 .card h3{margin:0;font-size:1.05rem;display:flex;align-items:center;justify-content:space-between;gap:8px}
 .pill{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:.76rem;font-weight:600;background:#0f1726;border:1px solid var(--border);color:var(--muted)}
@@ -233,7 +236,8 @@ footer.foot{border-top:1px solid var(--border);padding:28px 0 40px;color:var(--m
       <h1 id="hero-title">Your Personal Hybrid AI Runtime &amp; Studio</h1>
       <p class="lead">Run Chrome Gemini Nano privately in your browser, escalate seamlessly through Firebase AI Logic (<code>AgentPlatformBackend</code> &amp; <code>GoogleAIBackend</code>), probe <code>llama.cpp</code> Maple 20B-A1B Ternary MoE, or connect air-gapped LAN GPUs &mdash; all from one hardened Rust binary.</p>
       <div class="cta-row">
-        <a class="btn primary" href="./studio.html">Launch Live Studio</a>
+        <a class="btn primary" href="https://ailogic-74fae.web.app" rel="noopener noreferrer">Launch Live Studio</a>
+        <a class="btn" href="./studio.html">Open Local Mirror</a>
         <a class="btn" href="https://github.com/8b-is/aristotele/releases/tag/v0.8.0" rel="noopener noreferrer">Download v0.8.0</a>
         <a class="btn" href="./HUMAN_SETUP_TODO.md">Firebase &amp; DNS Checklist</a>
       </div>
@@ -241,7 +245,7 @@ footer.foot{border-top:1px solid var(--border);padding:28px 0 40px;color:var(--m
         <div class="stat"><strong>0</strong><span>External crates &amp; unsafe blocks</span></div>
         <div class="stat"><strong id="metric-bin-macos">1.34 MiB</strong><span>macOS arm64 (1.38 MiB Linux musl)</span></div>
         <div class="stat"><strong>256E / 8A</strong><span>Maple 20B-A1B MoE support</span></div>
-        <div class="stat"><strong>24 + 18</strong><span>AI providers &amp; 8b-is projects</span></div>
+        <div class="stat"><strong>25 + 18</strong><span>AI providers &amp; 8b-is projects</span></div>
       </div>
     </div>
 
@@ -282,6 +286,20 @@ aristotele --provider http://127.0.0.1:8080/v1 app</code></pre>
       <article class="card">
         <h3><span>Full Multimodal + Grounding</span><span class="pill gold">Image / PDF / Audio / Video</span></h3>
         <p class="muted">Attach <code>PNG</code>, <code>JPG</code>, <code>WebP</code>, <code>PDF</code>, <code>MP3</code>, <code>WAV</code>, <code>OGG</code>, or <code>MP4</code> directly into Gemini <code>inlineData</code> streams and optionally enable <code>googleSearch</code> grounding citations.</p>
+      </article>
+    </div>
+    <div class="grid" style="margin-top:16px">
+      <article class="card">
+        <h3><span>Zero-Friction Judge Tour &amp; Continuity</span><span class="pill good">60s Demo</span></h3>
+        <p class="muted">Pre-configured against live <code>ailogic-74fae</code> with a 3-step interactive Judge Tour, live online/offline cutover indicator, automatic queue flush on reconnect, and zero dead-end errors.</p>
+      </article>
+      <article class="card">
+        <h3><span>BigQuery Savings &amp; Remote Config</span><span class="pill gold">ailogic-74fae</span></h3>
+        <p class="muted">Tracks live on-device token savings vs. cloud Gemini spend, exports 12-column NDJSON into BigQuery <code>agent_events</code>, syncs owner-scoped Firestore telemetry, and pulls live routing defaults via Firebase Remote Config.</p>
+      </article>
+      <article class="card">
+        <h3><span>FCM Async HITL &amp; SHA-256 Vault</span><span class="pill good">Service Worker</span></h3>
+        <p class="muted">Dispatches Service Worker interactive notifications (<em>Approve &amp; Run</em> / <em>Force On-Device</em>) for HITL guardrails and mints integrity-hashed <code>.ospop.json</code> memory &amp; telemetry capsules.</p>
       </article>
     </div>
   </section>

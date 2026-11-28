@@ -122,6 +122,11 @@ header.topbar{display:flex;align-items:center;justify-content:space-between;gap:
   .seg,.subtabs{max-width:100%;overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none}
   .seg::-webkit-scrollbar,.subtabs::-webkit-scrollbar{display:none}
   .btn.sm{min-height:34px}
+  header.topbar{padding:8px 12px}
+  .tb-right{gap:5px}
+  .pill{font-size:11px;padding:3px 7px}
+  .content{padding:12px}
+  .grid-2{grid-template-columns:1fr}
 }
 @media(prefers-reduced-motion:reduce){
   *{animation:none!important;transition:none!important;scroll-behavior:auto!important}
@@ -217,6 +222,8 @@ body.dev-on .dev-only{display:block!important}
 .subpanel{display:none}.subpanel.active{display:block}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(275px,1fr));gap:14px}
 .grid-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(350px,1fr));gap:16px}
+.grid>*,.grid-2>*,.card,.main-col,.hero-banner>*,.tour-head>*{min-width:0}
+code{overflow-wrap:anywhere}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:17px;transition:border-color .15s var(--ease)}
 .card:hover{border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
 .card.hero{border-color:var(--accent);box-shadow:var(--shadow)}
@@ -1573,16 +1580,28 @@ function inlineMd(s) {
 }
 
 // --- FIREBASE AI LOGIC v13.4.0 HYBRID ENGINE ---
+const withTimeout = (promise, ms, fallbackVal) =>
+  Promise.race([Promise.resolve(promise), new Promise(res => setTimeout(() => res(fallbackVal), ms))]);
+
 async function detectOnDeviceCapability() {
   const pill = document.getElementById('nano-status-pill');
   try {
     if (window.LanguageModel && typeof window.LanguageModel.availability === 'function') {
-      const avail = await window.LanguageModel.availability();
-      S.nanoReady = (avail === 'readily' || avail === 'available' || avail === 'downloadable');
-      S.nanoStatusText = 'Chrome Gemini Nano: ' + avail;
+      let avail = await withTimeout(
+        window.LanguageModel.availability({ expectedOutputs: [{ type: 'text', languages: ['en'] }] }).catch(() => window.LanguageModel.availability()),
+        1200,
+        'timeout'
+      );
+      if (avail === 'timeout') {
+        S.nanoReady = false;
+        S.nanoStatusText = S.firebase.enabled ? 'Cloud Gemini Fallback Ready' : 'On-Device Ready';
+      } else {
+        S.nanoReady = (avail === 'readily' || avail === 'available' || avail === 'downloadable');
+        S.nanoStatusText = 'Chrome Gemini Nano: ' + avail;
+      }
     } else if (window.ai && window.ai.languageModel && typeof window.ai.languageModel.capabilities === 'function') {
-      const cap = await window.ai.languageModel.capabilities();
-      S.nanoReady = cap && cap.available !== 'no';
+      const cap = await withTimeout(window.ai.languageModel.capabilities(), 1200, null);
+      S.nanoReady = !!(cap && cap.available && cap.available !== 'no');
       S.nanoStatusText = 'Gemini Nano: ' + (cap ? cap.available : 'unavailable');
     } else {
       S.nanoReady = false;
@@ -1592,8 +1611,10 @@ async function detectOnDeviceCapability() {
     S.nanoReady = false;
     S.nanoStatusText = 'Cloud / Offline Ready';
   }
-  pill.innerHTML = (S.nanoReady ? ICONS.shield : ICONS.cloud) + '<span>' + esc(S.nanoStatusText) + '</span>';
-  pill.className = 'pill ' + (S.nanoReady ? 'good' : 'info');
+  if (pill) {
+    pill.innerHTML = (S.nanoReady ? ICONS.shield : ICONS.cloud) + '<span>' + esc(S.nanoStatusText) + '</span>';
+    pill.className = 'pill ' + (S.nanoReady ? 'good' : 'info');
+  }
 }
 
 async function ensureFirebaseClient() {
@@ -1777,8 +1798,15 @@ async function runFirebaseHybridChat(prompt, ctx, routeMode, attachment, onChunk
   const fb = S.firebase || {};
   const cloudModel = fb.cloud_model || 'gemini-2.5-flash';
 
+  // If Chrome Gemini Nano is NOT ready and route allows cloud escalation, avoid letting
+  // firebase-ai.js call a potentially stalled window.LanguageModel.availability() probe.
+  if (routeMode === 'only_on_device' && !S.nanoReady) {
+    throw new Error('Chrome Gemini Nano unavailable on this browser; routing locally on-device');
+  }
+  const effectiveRoute = (routeMode === 'prefer_on_device' && !S.nanoReady) ? 'only_in_cloud' : routeMode;
+
   // If Firebase config is missing AND Chrome Gemini Nano native API is present on-device, run directly!
-  if ((!fb.api_key || !fb.project_id) && routeMode !== 'only_in_cloud' && window.LanguageModel) {
+  if ((!fb.api_key || !fb.project_id) && effectiveRoute !== 'only_in_cloud' && window.LanguageModel) {
     const sess = await window.LanguageModel.create({ systemPrompt: ctx.system_prompt || '' });
     const stream = sess.promptStreaming(prompt);
     let full = '';
@@ -1794,76 +1822,83 @@ async function runFirebaseHybridChat(prompt, ctx, routeMode, attachment, onChunk
     };
   }
 
-  const { FB_MOD: mod, FB_AI: ai } = await ensureFirebaseClient();
-  const useSearch = !!fb.google_search_grounding;
-  const useWebMcp = fb.webmcp_tools !== false && !useSearch;
-  const modelCfg = {
-    mode: mapInferenceMode(mod, routeMode),
-    inCloudParams: { model: cloudModel },
-    systemInstruction: ctx.system_prompt || undefined
-  };
-  if (useSearch) {
-    modelCfg.tools = [{ googleSearch: {} }];
-  } else if (useWebMcp && window.AristoteleWebMCP) {
-    const decls = window.AristoteleWebMCP.declarations();
-    if (decls.length) modelCfg.tools = [{ functionDeclarations: decls }];
-  }
-  const model = mod.getGenerativeModel(ai, modelCfg);
-
-  const parts = [];
-  const hist = (ctx.history || []).slice(-6);
-  let promptWithHist = prompt;
-  if (hist.length) {
-    const histBlock = hist.map(h => (h.role === 'assistant' ? 'Assistant: ' : 'User: ') + h.content).join('\n');
-    promptWithHist = '[Recent Chat]\n' + histBlock + '\n\nUser: ' + prompt;
-  }
-  parts.push(promptWithHist);
-  if (attachment && attachment.base64) {
-    parts.push({ inlineData: { data: attachment.base64, mimeType: attachment.mimeType } });
-  }
-
-  const result = await model.generateContentStream(parts.length === 1 ? parts[0] : parts);
-  let full = '';
-  for await (const chunk of result.stream) {
-    const txt = chunk.text();
-    if (txt) { full += txt; onChunk(full); }
-  }
-  const finalResp = await result.response;
-  let text = full || (finalResp && finalResp.text ? finalResp.text() : '');
-  const fcalls = (finalResp && typeof finalResp.functionCalls === 'function') ? finalResp.functionCalls() : [];
-  if (fcalls && fcalls.length && window.AristoteleWebMCP) {
-    const execResults = [];
-    for (const fc of fcalls.slice(0, 4)) {
-      const out = await window.AristoteleWebMCP.call(fc.name, fc.args || {});
-      execResults.push({ name: fc.name, args: fc.args || {}, result: out });
+  const runCloudOrHybrid = async () => {
+    const { FB_MOD: mod, FB_AI: ai } = await ensureFirebaseClient();
+    const useSearch = !!fb.google_search_grounding;
+    const useWebMcp = fb.webmcp_tools !== false && !useSearch;
+    const modelCfg = {
+      mode: mapInferenceMode(mod, effectiveRoute),
+      inCloudParams: { model: cloudModel },
+      systemInstruction: ctx.system_prompt || undefined
+    };
+    if (useSearch) {
+      modelCfg.tools = [{ googleSearch: {} }];
+    } else if (useWebMcp && window.AristoteleWebMCP) {
+      const decls = window.AristoteleWebMCP.declarations();
+      if (decls.length) modelCfg.tools = [{ functionDeclarations: decls }];
     }
-    const trace = execResults.map(r => `[WebMCP ${r.name}] -> ${JSON.stringify(r.result)}`).join('\n');
-    onChunk((text ? text + '\n\n' : '') + trace + '\nSynthesizing final answer...');
-    try {
-      const follow = await model.generateContent([promptWithHist + '\n\n' + trace + '\n\nRespond concisely using the WebMCP tool output above.']);
-      const followTxt = follow && follow.response && typeof follow.response.text === 'function' ? follow.response.text() : '';
-      text = followTxt || ((text ? text + '\n\n' : '') + trace);
-    } catch {
-      text = (text ? text + '\n\n' : '') + trace;
+    const model = mod.getGenerativeModel(ai, modelCfg);
+
+    const parts = [];
+    const hist = (ctx.history || []).slice(-6);
+    let promptWithHist = prompt;
+    if (hist.length) {
+      const histBlock = hist.map(h => (h.role === 'assistant' ? 'Assistant: ' : 'User: ') + h.content).join('\n');
+      promptWithHist = '[Recent Chat]\n' + histBlock + '\n\nUser: ' + prompt;
     }
-    onChunk(text);
-  }
-  const groundChunks = finalResp && finalResp.candidates && finalResp.candidates[0] && finalResp.candidates[0].groundingMetadata && finalResp.candidates[0].groundingMetadata.groundingChunks;
-  if (Array.isArray(groundChunks) && groundChunks.length) {
-    const cites = groundChunks.slice(0, 4).map(c => c.web && c.web.uri ? `- [${c.web.title || c.web.uri}](${c.web.uri})` : '').filter(Boolean);
-    if (cites.length) {
-      text += '\n\n**Sources:**\n' + cites.join('\n');
+    parts.push(promptWithHist);
+    if (attachment && attachment.base64) {
+      parts.push({ inlineData: { data: attachment.base64, mimeType: attachment.mimeType } });
+    }
+
+    const result = await model.generateContentStream(parts.length === 1 ? parts[0] : parts);
+    let full = '';
+    for await (const chunk of result.stream) {
+      const txt = chunk.text();
+      if (txt) { full += txt; onChunk(full); }
+    }
+    const finalResp = await result.response;
+    let text = full || (finalResp && finalResp.text ? finalResp.text() : '');
+    const fcalls = (finalResp && typeof finalResp.functionCalls === 'function') ? finalResp.functionCalls() : [];
+    if (fcalls && fcalls.length && window.AristoteleWebMCP) {
+      const execResults = [];
+      for (const fc of fcalls.slice(0, 4)) {
+        const out = await window.AristoteleWebMCP.call(fc.name, fc.args || {});
+        execResults.push({ name: fc.name, args: fc.args || {}, result: out });
+      }
+      const trace = execResults.map(r => `[WebMCP ${r.name}] -> ${JSON.stringify(r.result)}`).join('\n');
+      onChunk((text ? text + '\n\n' : '') + trace + '\nSynthesizing final answer...');
+      try {
+        const follow = await model.generateContent([promptWithHist + '\n\n' + trace + '\n\nRespond concisely using the WebMCP tool output above.']);
+        const followTxt = follow && follow.response && typeof follow.response.text === 'function' ? follow.response.text() : '';
+        text = followTxt || ((text ? text + '\n\n' : '') + trace);
+      } catch {
+        text = (text ? text + '\n\n' : '') + trace;
+      }
       onChunk(text);
     }
-  }
-  const srcRaw = (finalResp && finalResp.inferenceSource) ? String(finalResp.inferenceSource) : 'IN_CLOUD';
-  const normSrc = srcRaw.toUpperCase().includes('ON_DEVICE') ? 'on_device' : 'in_cloud';
-  return {
-    reply: text,
-    inference_source: normSrc,
-    model: normSrc === 'on_device' ? 'gemini-nano' : cloudModel,
-    latency_us: Math.round((performance.now() - t0) * 1000)
+    const groundChunks = finalResp && finalResp.candidates && finalResp.candidates[0] && finalResp.candidates[0].groundingMetadata && finalResp.candidates[0].groundingMetadata.groundingChunks;
+    if (Array.isArray(groundChunks) && groundChunks.length) {
+      const cites = groundChunks.slice(0, 4).map(c => c.web && c.web.uri ? `- [${c.web.title || c.web.uri}](${c.web.uri})` : '').filter(Boolean);
+      if (cites.length) {
+        text += '\n\n**Sources:**\n' + cites.join('\n');
+        onChunk(text);
+      }
+    }
+    const srcRaw = (finalResp && finalResp.inferenceSource) ? String(finalResp.inferenceSource) : 'IN_CLOUD';
+    const normSrc = srcRaw.toUpperCase().includes('ON_DEVICE') ? 'on_device' : 'in_cloud';
+    return {
+      reply: text,
+      inference_source: normSrc,
+      model: normSrc === 'on_device' ? 'gemini-nano' : cloudModel,
+      latency_us: Math.round((performance.now() - t0) * 1000)
+    };
   };
+
+  return await Promise.race([
+    runCloudOrHybrid(),
+    new Promise((_, rej) => setTimeout(() => rej(new Error('Firebase Hybrid timeout (10s)')), 10000))
+  ]);
 }
 
 function setQuickRoute(mode) {
@@ -3089,9 +3124,17 @@ async function sendChat(bypassHitl = false) {
       return;
     }
 
-    const shouldUseHybrid = S.quickRoute !== 'local_rust' && (
+    const shouldUseHybrid = S.quickRoute !== 'local_rust' && S.quickRoute !== 'only_on_device' && (
       S.firebase.enabled || (S.nanoReady && S.quickRoute !== 'only_in_cloud') || !!att
     );
+    if (S.quickRoute === 'only_on_device' && !S.nanoReady) {
+      const dPriv = await api('/v1/sessions/chat', 'POST', {
+        session_id: S.activeSession.id, message: text,
+        inference_source: 'local:on_device_private', model: 'on-device-continuity'
+      });
+      applyRecordedResponse(dPriv, att ? att.dataUrl : null);
+      return;
+    }
     if (shouldUseHybrid) {
       const ctx = await api('/v1/memory/context', 'POST', { session_id: S.activeSession.id, query: text });
       if (ctx.engram_hit && !att) {
@@ -3130,8 +3173,10 @@ async function sendChat(bypassHitl = false) {
           inference_source: 'local:on_device_fallback', model: 'on-device-continuity'
         });
         applyRecordedResponse(fbLocal, att ? att.dataUrl : null);
-        enqueueOfflineTurn(S.activeSession.id, text, 'local:on_device_fallback');
-        toast('Cloud unavailable (' + e.message + ') — continued seamlessly on-device');
+        if (!isEffectivelyOnline()) enqueueOfflineTurn(S.activeSession.id, text, 'local:on_device_fallback');
+        const msg = String((e && e.message) || e || '');
+        const niceErr = msg.includes('genai config not found') ? 'Enable Gemini Developer API in Firebase AI Logic console' : msg;
+        toast('Cloud unavailable (' + niceErr + ') — continued seamlessly on-device');
         return;
       } catch {}
     }
@@ -3202,7 +3247,7 @@ async function detectDeviceAndRecommendModels() {
   let webgpuVendor = 'unavailable';
   if (navigator.gpu && typeof navigator.gpu.requestAdapter === 'function') {
     try {
-      const ad = await navigator.gpu.requestAdapter();
+      const ad = await withTimeout(navigator.gpu.requestAdapter(), 900, null);
       if (ad) {
         webgpuAdapter = true;
         webgpuVendor = (ad.info && (ad.info.architecture || ad.info.vendor || 'WebGPU')) || 'WebGPU';
@@ -3212,7 +3257,7 @@ async function detectDeviceAndRecommendModels() {
   let quotaGb = null;
   if (navigator.storage && typeof navigator.storage.estimate === 'function') {
     try {
-      const est = await navigator.storage.estimate();
+      const est = await withTimeout(navigator.storage.estimate(), 900, null);
       if (est && est.quota) quotaGb = Math.round((est.quota / (1024 * 1024 * 1024)) * 10) / 10;
     } catch {}
   }
@@ -4624,8 +4669,13 @@ document.addEventListener('keydown', e => {
   applyTheme(localTheme, false);
   setQuickRoute(S.quickRoute);
   try {
-    const res = await fetch('/health');
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const tmr = ctrl ? setTimeout(() => ctrl.abort(), 1200) : null;
+    const res = await fetch('/health', ctrl ? { signal: ctrl.signal } : undefined);
+    if (tmr) clearTimeout(tmr);
     if (!res.ok) throw new Error('no daemon');
+    const ct = res.headers.get('content-type') || '';
+    if (!ct.includes('json')) throw new Error('not json health');
     const health = await res.json();
     if (!health || !health.assistant) throw new Error('not aristotele');
     if (health.version) document.getElementById('sb-ver').textContent = 'v' + health.version;
@@ -4636,20 +4686,22 @@ document.addEventListener('keydown', e => {
     if (settings.theme && !localStorage.getItem('aristotele_theme')) applyTheme(settings.theme, false);
     setDevMode(!!settings.developer_mode, false);
     document.getElementById('nav-conn-cnt').textContent = (conns.connectors||[]).filter(c=>c.enabled).length;
-    await detectOnDeviceCapability();
-    await detectDeviceAndRecommendModels();
-    await loadVoiceStatus();
     await loadSessions();
+    Promise.allSettled([detectOnDeviceCapability(), detectDeviceAndRecommendModels(), loadVoiceStatus()]).then(() => {
+      if (!S.activeSession || !(S.activeSession.messages || []).length) renderChatMessages();
+      renderHeaderState();
+    });
   } catch {
     S.standalone = true;
     ensureStandaloneSeed();
     S.settings = await standaloneApi('/v1/settings', 'GET');
     S.firebase = await standaloneApi('/v1/firebase', 'GET');
     if (S.settings.hybrid_stats) S.hybridStats = S.settings.hybrid_stats;
-    await detectOnDeviceCapability();
-    await detectDeviceAndRecommendModels();
-    await loadVoiceStatus();
     await loadSessions();
+    Promise.allSettled([detectOnDeviceCapability(), detectDeviceAndRecommendModels(), loadVoiceStatus()]).then(() => {
+      if (!S.activeSession || !(S.activeSession.messages || []).length) renderChatMessages();
+      renderHeaderState();
+    });
   }
   renderNetworkState();
   renderJudgeTour();
