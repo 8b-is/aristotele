@@ -346,12 +346,7 @@ impl MemPalace {
         let Some(ref p) = self.path else {
             return Ok(());
         };
-        if let Some(parent) = p.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|e| format!("failed creating {}: {e}", parent.display()))?;
-        }
-        fs::write(p, self.to_json().to_json_string())
-            .map_err(|e| format!("failed saving {}: {e}", p.display()))
+        crate::memory::write_private_atomic(p, self.to_json().to_json_string().as_bytes())
     }
 
     pub fn add_wing(&mut self, wing: &str) -> Result<(), String> {
@@ -820,12 +815,7 @@ impl HonchoStore {
         let Some(ref p) = self.path else {
             return Ok(());
         };
-        if let Some(parent) = p.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|e| format!("failed creating {}: {e}", parent.display()))?;
-        }
-        fs::write(p, self.to_json().to_json_string())
-            .map_err(|e| format!("failed saving {}: {e}", p.display()))
+        crate::memory::write_private_atomic(p, self.to_json().to_json_string().as_bytes())
     }
 
     pub fn update_profile(

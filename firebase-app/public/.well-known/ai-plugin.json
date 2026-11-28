@@ -1,0 +1,17 @@
+{
+  "schema_version": "v1",
+  "name_for_human": "Aristotele Studio",
+  "name_for_model": "aristotele",
+  "description_for_human": "Zero-dependency safe Rust hybrid AI runtime with Chrome Gemini Nano, Firebase AI Logic, Maple 20B-A1B Ternary MoE, MemPalace + Honcho memory, and WebMCP.",
+  "description_for_model": "Sovereign hybrid AI assistant runtime exposing local MCP tools, Maple 20B-A1B ternary MoE probing, MemPalace/Honcho memory search, and LAN/offline OpenAI & Anthropic bridges.",
+  "auth": {
+    "type": "none"
+  },
+  "api": {
+    "type": "mcp",
+    "url": "https://aristotele.vaked.dev/.well-known/mcp.json"
+  },
+  "logo_url": "https://aristotele.vaked.dev/icons/icon-512.png",
+  "contact_email": "security@vaked.dev",
+  "legal_info_url": "https://github.com/8b-is/aristotele/blob/main/SECURITY.md"
+}

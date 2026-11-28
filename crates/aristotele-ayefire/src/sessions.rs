@@ -175,8 +175,7 @@ impl SessionStore {
         let mut sessions = Vec::new();
         let chats_dir = if let Some(hd) = home_dir {
             let dir = hd.join("sessions").join("chats");
-            fs::create_dir_all(&dir)
-                .map_err(|e| format!("failed creating chats dir {}: {e}", dir.display()))?;
+            crate::memory::ensure_private_dir(&dir)?;
             if let Ok(entries) = fs::read_dir(&dir) {
                 for ent in entries.flatten() {
                     let path = ent.path();
@@ -376,8 +375,7 @@ impl SessionStore {
             return Err("invalid session id".to_string());
         }
         let path = dir.join(format!("{}.json", sess.id));
-        fs::write(&path, sess.to_json().to_json_string())
-            .map_err(|e| format!("failed writing session {}: {e}", path.display()))
+        crate::memory::write_private_atomic(&path, sess.to_json().to_json_string().as_bytes())
     }
 }
 

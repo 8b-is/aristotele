@@ -7,6 +7,9 @@ use std::time::Duration;
 
 const MAX_HTTP_HEADER_BYTES: usize = 64 * 1024;
 const MAX_HTTP_BODY_BYTES: usize = 8 * 1024 * 1024;
+const MAX_HTTP_HEADERS: usize = 128;
+
+const STUDIO_CSP: &str = "default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://www.google.com https://www.gstatic.com/recaptcha/; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.gstatic.com https://www.google.com; frame-src https://www.google.com https://www.recaptcha.net; font-src 'self' data:; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct HttpRequest {
@@ -32,6 +35,7 @@ pub struct HttpResponse {
     pub status_text: &'static str,
     pub content_type: &'static str,
     pub extra_headers: Vec<(String, String)>,
+    pub cors_origin: Option<String>,
     pub body: Vec<u8>,
 }
 
@@ -42,6 +46,7 @@ impl HttpResponse {
             status_text: reason_phrase(status),
             content_type: "application/json; charset=utf-8",
             extra_headers: Vec::new(),
+            cors_origin: None,
             body: val.to_json_string().into_bytes(),
         }
     }
@@ -51,7 +56,11 @@ impl HttpResponse {
             status,
             status_text: reason_phrase(status),
             content_type: "text/html; charset=utf-8",
-            extra_headers: Vec::new(),
+            extra_headers: vec![
+                ("Cache-Control".to_string(), "no-cache".to_string()),
+                ("Content-Security-Policy".to_string(), STUDIO_CSP.to_string()),
+            ],
+            cors_origin: None,
             body: body.as_bytes().to_vec(),
         }
     }
@@ -62,6 +71,7 @@ impl HttpResponse {
             status_text: "OK",
             content_type: "text/event-stream; charset=utf-8",
             extra_headers: vec![("Cache-Control".to_string(), "no-cache".to_string())],
+            cors_origin: None,
             body: body.into_bytes(),
         }
     }
@@ -72,33 +82,60 @@ impl HttpResponse {
             status_text: reason_phrase(status),
             content_type: "text/plain; charset=utf-8",
             extra_headers: Vec::new(),
+            cors_origin: None,
             body: Vec::new(),
         }
     }
 
+    pub fn with_cors_origin(mut self, origin: impl Into<String>) -> Self {
+        let clean = sanitize_header_value(&origin.into());
+        if !clean.is_empty() {
+            self.cors_origin = Some(clean);
+        }
+        self
+    }
+
     pub fn with_header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
-        self.extra_headers.push((name.into(), value.into()));
+        let k = sanitize_header_value(&name.into());
+        let v = sanitize_header_value(&value.into());
+        if !k.is_empty() {
+            self.extra_headers.push((k, v));
+        }
         self
     }
 
     pub fn write_to_stream(&self, stream: &mut TcpStream) -> io::Result<()> {
+        let has_cache_ctl = self
+            .extra_headers
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("cache-control"));
         let mut head = format!(
             "HTTP/1.1 {} {}\r\n\
 Content-Type: {}\r\n\
 Content-Length: {}\r\n\
-Access-Control-Allow-Origin: *\r\n\
-Access-Control-Allow-Headers: Content-Type, Authorization\r\n\
-Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n\
-Connection: close\r\n",
+X-Content-Type-Options: nosniff\r\n\
+X-Frame-Options: DENY\r\n\
+Referrer-Policy: no-referrer\r\n",
             self.status,
             self.status_text,
             self.content_type,
             self.body.len(),
         );
+        if !has_cache_ctl {
+            head.push_str("Cache-Control: no-store\r\n");
+        }
+        if let Some(ref origin) = self.cors_origin {
+            head.push_str("Access-Control-Allow-Origin: ");
+            head.push_str(&sanitize_header_value(origin));
+            head.push_str("\r\nVary: Origin\r\n\
+Access-Control-Allow-Headers: Content-Type, Authorization, X-Aristotele-Token\r\n\
+Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n");
+        }
+        head.push_str("Connection: close\r\n");
         for (k, v) in &self.extra_headers {
-            head.push_str(k);
+            head.push_str(&sanitize_header_value(k));
             head.push_str(": ");
-            head.push_str(v);
+            head.push_str(&sanitize_header_value(v));
             head.push_str("\r\n");
         }
         head.push_str("\r\n");
@@ -108,6 +145,12 @@ Connection: close\r\n",
         }
         stream.flush()
     }
+}
+
+fn sanitize_header_value(s: &str) -> String {
+    s.chars()
+        .filter(|&c| c != '\r' && c != '\n' && c != '\0')
+        .collect()
 }
 
 pub const fn reason_phrase(status: u16) -> &'static str {
@@ -120,6 +163,7 @@ pub const fn reason_phrase(status: u16) -> &'static str {
         413 => "Payload Too Large",
         500 => "Internal Server Error",
         502 => "Bad Gateway",
+        503 => "Service Unavailable",
         _ => "Unknown",
     }
 }
@@ -172,19 +216,39 @@ pub fn read_http_request(stream: &mut TcpStream) -> io::Result<HttpRequest> {
     };
 
     let mut headers = Vec::new();
-    let mut content_length = 0usize;
+    let mut content_length: Option<usize> = None;
     for line in lines {
         if let Some((k, v)) = line.split_once(':') {
+            if headers.len() >= MAX_HTTP_HEADERS {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "too many HTTP headers",
+                ));
+            }
             let key = k.trim().to_string();
             let val = v.trim().to_string();
+            if key.eq_ignore_ascii_case("Transfer-Encoding") {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "Transfer-Encoding is not supported",
+                ));
+            }
             if key.eq_ignore_ascii_case("Content-Length") {
-                content_length = val.parse::<usize>().map_err(|_| {
+                if content_length.is_some() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "duplicate Content-Length header",
+                    ));
+                }
+                let parsed_len = val.parse::<usize>().map_err(|_| {
                     io::Error::new(io::ErrorKind::InvalidData, "invalid Content-Length")
                 })?;
+                content_length = Some(parsed_len);
             }
             headers.push((key, val));
         }
     }
+    let content_length = content_length.unwrap_or(0);
 
     if content_length > MAX_HTTP_BODY_BYTES {
         return Err(io::Error::new(
@@ -308,6 +372,14 @@ impl CoopOpenAiClient {
     /// Parse an HTTP base URL like `http://127.0.0.1:11434/v1` or `http://192.168.1.50:8000`.
     pub fn from_base_url(base_url: &str, api_key: Option<String>) -> Result<Self, String> {
         let trimmed = base_url.trim().trim_end_matches('/');
+        if trimmed.chars().any(|c| matches!(c, '\r' | '\n' | '\0')) {
+            return Err("invalid control character in OpenAI base URL".to_string());
+        }
+        if let Some(ref k) = api_key
+            && k.chars().any(|c| matches!(c, '\r' | '\n' | '\0'))
+        {
+            return Err("invalid control character in API key".to_string());
+        }
         if trimmed.starts_with("https://") {
             return Err("zero-dep OpenAI HTTP client supports plaintext http:// endpoints (e.g. Ollama, Osaurus, LAN a6000.8b.is, or local TLS proxy)".to_string());
         }
@@ -327,8 +399,8 @@ impl CoopOpenAiClient {
         } else {
             (authority.to_string(), 80)
         };
-        if host.is_empty() {
-            return Err("empty host in OpenAI URL".to_string());
+        if host.is_empty() || host.chars().any(|c| c.is_whitespace()) {
+            return Err("invalid or empty host in OpenAI URL".to_string());
         }
 
         Ok(Self {
@@ -408,6 +480,9 @@ impl CoopOpenAiClient {
     }
 
     pub fn post_json(&self, path: &str, json_body: &str) -> Result<String, String> {
+        if path.chars().any(|c| matches!(c, '\r' | '\n' | '\0') || c.is_whitespace()) {
+            return Err("invalid HTTP request path".to_string());
+        }
         let addr = format!("{}:{}", self.host, self.port);
         let mut stream = TcpStream::connect(&addr)
             .map_err(|e| format!("failed connecting to {addr}: {e}"))?;
@@ -425,7 +500,7 @@ Connection: close\r\n",
         );
         if let Some(key) = &self.api_key {
             req.push_str("Authorization: Bearer ");
-            req.push_str(key);
+            req.push_str(&sanitize_header_value(key));
             req.push_str("\r\n");
         }
         req.push_str("\r\n");
@@ -438,6 +513,7 @@ Connection: close\r\n",
 
         let mut raw = Vec::new();
         stream
+            .take((MAX_HTTP_BODY_BYTES + MAX_HTTP_HEADER_BYTES) as u64)
             .read_to_end(&mut raw)
             .map_err(|e| format!("failed reading response from {addr}: {e}"))?;
 
@@ -497,5 +573,53 @@ mod tests {
         let sse = format_openai_sse_chunks("chatcmpl-1", "aristotele-beehive", 100, "hi!");
         assert!(sse.contains("data: {\"id\":\"chatcmpl-1\""));
         assert!(sse.contains("data: [DONE]"));
+    }
+
+    #[test]
+    fn http_hardening_rejects_smuggling_crlf_and_emits_security_headers() {
+        assert!(CoopOpenAiClient::from_base_url("http://127.0.0.1:11434/v1\r\nEvil: 1", None).is_err());
+        assert!(CoopOpenAiClient::from_base_url("http://127.0.0.1:11434/v1", Some("bad\nkey".to_string())).is_err());
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let t1 = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let err = read_http_request(&mut s).unwrap_err();
+            assert!(err.to_string().contains("duplicate Content-Length"));
+
+            let (mut s2, _) = listener.accept().unwrap();
+            let err2 = read_http_request(&mut s2).unwrap_err();
+            assert!(err2.to_string().contains("Transfer-Encoding"));
+
+            let (mut s3, _) = listener.accept().unwrap();
+            let _ = read_http_request(&mut s3).unwrap();
+            let resp = HttpResponse::html(200, "<html></html>")
+                .with_cors_origin("http://127.0.0.1:1337")
+                .with_header("X-Custom", "ok\r\nInjected: bad");
+            resp.write_to_stream(&mut s3).unwrap();
+        });
+
+        let mut c1 = TcpStream::connect(addr).unwrap();
+        c1.write_all(b"POST /v1/chat HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\nContent-Length: 4\r\n\r\nhi").unwrap();
+        drop(c1);
+
+        let mut c2 = TcpStream::connect(addr).unwrap();
+        c2.write_all(b"POST /v1/chat HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n").unwrap();
+        drop(c2);
+
+        let mut c3 = TcpStream::connect(addr).unwrap();
+        c3.write_all(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").unwrap();
+        let mut raw_resp = String::new();
+        c3.read_to_string(&mut raw_resp).unwrap();
+        assert!(raw_resp.contains("X-Content-Type-Options: nosniff"));
+        assert!(raw_resp.contains("X-Frame-Options: DENY"));
+        assert!(raw_resp.contains("Referrer-Policy: no-referrer"));
+        assert!(raw_resp.contains("Content-Security-Policy:"));
+        assert!(raw_resp.contains("Access-Control-Allow-Origin: http://127.0.0.1:1337"));
+        assert!(!raw_resp.contains("Access-Control-Allow-Origin: *"));
+        assert!(!raw_resp.contains("\r\nInjected: bad"));
+
+        t1.join().unwrap();
     }
 }

@@ -1,246 +1,428 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Aristotele v0.6.0 — Personal Sovereign & Firebase Hybrid AI Studio</title>
-<meta name="description" content="Zero-dependency Rust AI assistant + Firebase AI Logic Hybrid Inference (Gemini Nano on-device + Cloud Gemini 2.5 Flash/Pro), Multimodal chat, MemPalace + Honcho memory, 6 curated themes, and kolibry Metal/ASM acceleration.">
+<meta name="theme-color" content="#0b0e14">
+<title>Aristotele — Safe Rust Hybrid AI Studio, Ternary MoE &amp; WebMCP Runtime</title>
+<meta name="description" content="Zero-dependency, 0-unsafe Rust hybrid AI assistant uniting Chrome Gemini Nano, Firebase AI Logic, Maple 20B-A1B Ternary MoE (llama.cpp#27000), Honcho + MemPalace memory, WebMCP, and LAN/offline inference.">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<link rel="canonical" href="https://aristotele.vaked.dev/">
+<link rel="icon" type="image/svg+xml" href="./favicon.svg">
+<link rel="icon" href="./favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="icon" type="image/png" sizes="32x32" href="./icons/icon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="alternate" type="text/plain" title="LLM Context Summary" href="https://aristotele.vaked.dev/llms.txt">
+<link rel="alternate" type="text/plain" title="Full LLM Technical Reference" href="https://aristotele.vaked.dev/llms-full.txt">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Aristotele">
+<meta property="og:title" content="Aristotele — Zero-Dependency Safe Rust Hybrid AI Studio">
+<meta property="og:description" content="0 external crates. 0 unsafe blocks. Chrome Gemini Nano + Firebase AI Logic + Maple 20B-A1B Ternary MoE + WebMCP + Honcho/MemPalace + 18 8b-is projects.">
+<meta property="og:url" content="https://aristotele.vaked.dev/">
+<meta property="og:image" content="https://aristotele.vaked.dev/icons/og-card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Aristotele — Sovereign Hybrid AI Runtime & Personal Studio emblem and architecture card">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Aristotele — Safe Rust Hybrid AI Studio">
+<meta name="twitter:description" content="Zero-bloat hybrid AI runtime: Gemini Nano on-device, Firebase AI Logic, Maple 20B-A1B Ternary MoE, WebMCP, and LAN/offline nodes.">
+<meta name="twitter:image" content="https://aristotele.vaked.dev/icons/og-card.png">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://aristotele.vaked.dev/#website",
+      "url": "https://aristotele.vaked.dev/",
+      "name": "Aristotele",
+      "description": "Zero-dependency safe Rust hybrid AI runtime and sovereign Personal AI Studio"
+    },
+    {
+      "@type": "Organization",
+      "@id": "https://aristotele.vaked.dev/#org",
+      "name": "8b-is",
+      "url": "https://github.com/8b-is",
+      "sameAs": [
+        "https://github.com/8b-is/aristotele",
+        "https://huggingface.co/eightb",
+        "https://huggingface.co/PeetPedro"
+      ]
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://aristotele.vaked.dev/#app",
+      "name": "Aristotele",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "macOS, Linux, Windows, Web, aarch64-unknown-none",
+      "softwareVersion": "0.7.0",
+      "url": "https://aristotele.vaked.dev/",
+      "installUrl": "https://github.com/8b-is/aristotele/releases/tag/v0.7.0",
+      "publisher": { "@id": "https://aristotele.vaked.dev/#org" },
+      "featureList": [
+        "Zero external crates.io dependencies and zero unsafe Rust blocks",
+        "Firebase AI Logic Hybrid Inference (Gemini Developer API & Agent Platform Gemini API) with Chrome Gemini Nano fallback",
+        "Maple 20B-A1B Ternary MoE TQ1_0/TQ2_0 and Kolibry pack5 compression",
+        "Multimodal input (Image, PDF, Audio, Video), Google Search Grounding, and WebMCP function calling",
+        "Honcho user modeling, MemPalace hierarchical memory, and Engram instant pinning",
+        "Hardened loopback HTTP/MCP/A2A server with Host anti-rebinding and CSRF tokens"
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://aristotele.vaked.dev/#faq",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Can Aristotele run completely offline or on a private LAN?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Pass --local-only for air-gapped local execution using Kolibry/Maple ternary kernels or point --provider to any Ollama, vLLM, LM Studio, llama.cpp Maple 20B-A1B, or MLX-QUANT node on your LAN."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How does Firebase AI Logic hybrid routing work inside Aristotele Studio?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Aristotele Studio embeds the Firebase JS SDK v13.4.0 with Prefer On-Device, Only On-Device, Prefer Cloud, and Only Cloud routing across Gemini Developer API or Agent Platform Gemini API, using Chrome Gemini Nano first before optional Gemini 2.5 cloud fallback."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Why zero external crates.io dependencies and zero unsafe blocks?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Zero third-party Rust crates eliminate supply-chain transitive risk and produce compact stripped binaries (1.34 MiB macOS arm64, 1.38 MiB static Linux musl) with predictable auditable behavior across desktop, edge, and #![no_std] bare-metal targets."
+          }
+        }
+      ]
+    }
+  ]
+}
+</script>
 <style>
 :root{
-  --bg:#090b0f;--bg2:#10141c;--card:#141923;--line:#232b3b;
-  --fg:#eef1f6;--muted:#9aa5b8;--gold:#f5c542;--gold2:#ffd96b;
-  --teal:#3bd6c6;--rose:#ff6b7a;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,sans-serif;
+  --bg:#0b0e14;
+  --surface:#121722;
+  --surface-2:#171e2d;
+  --border:#263248;
+  --text:#f1f5f9;
+  --muted:#b4c0d3;
+  --gold:#f3c247;
+  --gold-ink:#0b0e14;
+  --teal:#2dd4bf;
+  --radius:14px;
 }
 *{box-sizing:border-box}
-body{margin:0;background:radial-gradient(1200px 600px at 50% -10%,rgba(245,197,66,.12),transparent 65%),var(--bg);color:var(--fg);font:16px/1.6 var(--sans)}
-a{color:var(--gold);text-decoration:none} a:hover{text-decoration:underline}
-.wrap{max-width:1120px;margin:0 auto;padding:0 24px}
-nav{display:flex;align-items:center;justify-content:space-between;padding:20px 0;border-bottom:1px solid var(--line)}
-.brand{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:.02em;font-size:1.05rem;color:var(--fg)}
-.hex{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,var(--gold),#d49b17);color:#090b0f;font:800 13px var(--mono)}
-.nav-links{display:flex;gap:18px;font-size:.92rem;color:var(--muted)}
-.hero{padding:68px 0 42px;text-align:center}
-.pill{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;background:rgba(245,197,66,.1);border:1px solid rgba(245,197,66,.28);color:var(--gold2);font:600 .8rem var(--mono);margin-bottom:18px}
-h1{font-size:clamp(2.2rem,5vw,3.7rem);line-height:1.1;margin:0 auto 16px;max-width:860px;letter-spacing:-.02em}
-.sub{color:var(--muted);max-width:740px;margin:0 auto 30px;font-size:1.08rem}
-.install-box{max-width:780px;margin:0 auto 24px;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;text-align:left;box-shadow:0 20px 60px rgba(0,0,0,.45)}
-.tabs{display:flex;flex-wrap:wrap;background:var(--bg2);border-bottom:1px solid var(--line)}
-.tab{padding:10px 16px;font:600 .82rem var(--mono);color:var(--muted);cursor:pointer;border:none;background:none;border-bottom:2px solid transparent}
-.tab.active{color:var(--gold);border-bottom-color:var(--gold)}
-.cmd-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;font:13.5px/1.5 var(--mono);overflow-x:auto}
-.cmd-row code{white-space:nowrap;color:#e7ecf4}
-.copy-btn{flex-shrink:0;padding:7px 14px;border-radius:8px;border:1px solid rgba(245,197,66,.35);background:rgba(245,197,66,.12);color:var(--gold2);font:600 .8rem var(--mono);cursor:pointer}
-.copy-btn:hover{background:rgba(245,197,66,.22)}
-.cta-row{display:flex;justify-content:center;flex-wrap:wrap;gap:12px;margin-top:20px}
-.btn{padding:11px 20px;border-radius:10px;font-weight:700;font-size:.94rem;display:inline-block}
-.btn-primary{background:linear-gradient(135deg,var(--gold),#dfa61e);color:#090b0f}
-.btn-ghost{border:1px solid var(--line);background:var(--card);color:var(--fg)}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin:46px 0}
-.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px}
-.stat .num{font:800 1.65rem/1.2 var(--mono);color:var(--gold)}
-.stat .lbl{font-size:.86rem;color:var(--muted);margin-top:6px}
-section{padding:38px 0}
-h2{font-size:1.65rem;margin:0 0 10px;letter-spacing:-.01em}
-.sec-sub{color:var(--muted);margin:0 0 24px}
-.grid-3{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:16px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px}
-.card h3{margin:0 0 8px;font-size:1.05rem;display:flex;align-items:center;justify-content:space-between;gap:8px}
-.tag{font:600 .72rem var(--mono);padding:3px 8px;border-radius:6px;background:rgba(59,214,198,.1);color:var(--teal);border:1px solid rgba(59,214,198,.25)}
-.tag-gold{background:rgba(245,197,66,.12);color:var(--gold2);border-color:rgba(245,197,66,.28)}
-.card p{margin:0;color:var(--muted);font-size:.92rem}
-.proto-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
-.proto{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:14px}
-.proto code{font:700 .85rem var(--mono);color:var(--gold2)}
-.proto div{font-size:.85rem;color:var(--muted);margin-top:4px}
-pre.term{background:#0b0e14;border:1px solid var(--line);border-radius:12px;padding:18px;overflow:auto;font:13px/1.55 var(--mono);color:#dce3ef}
-footer{margin-top:48px;padding:28px 0 42px;border-top:1px solid var(--line);color:var(--muted);font-size:.88rem;display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px}
+html{scroll-behavior:smooth}
+body{
+  margin:0;
+  font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  background:radial-gradient(1200px 600px at 15% -10%,#1a2234 0%,var(--bg) 55%);
+  color:var(--text);
+  line-height:1.6;
+  font-size:16px;
+}
+a{color:var(--teal);text-decoration-thickness:1px;text-underline-offset:3px}
+a:hover{color:var(--gold)}
+:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+.skip-link{
+  position:absolute;left:-999px;top:0;background:var(--gold);color:var(--gold-ink);
+  padding:10px 14px;font-weight:700;border-radius:0 0 8px 0;z-index:1000;
+}
+.skip-link:focus{left:0}
+.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+header.topbar{
+  position:sticky;top:0;z-index:20;
+  background:rgba(11,14,20,.92);
+  backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--border);
+}
+.topbar-in{
+  display:flex;align-items:center;justify-content:space-between;gap:16px;
+  min-height:64px;flex-wrap:wrap;padding:8px 0;
+}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--text);font-weight:700;font-size:1.05rem}
+nav.nav{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+nav.nav a{color:var(--muted);text-decoration:none;font-size:.92rem;font-weight:500}
+nav.nav a:hover{color:var(--text)}
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  padding:10px 16px;border-radius:10px;border:1px solid var(--border);
+  background:var(--surface-2);color:var(--text);text-decoration:none;
+  font-weight:600;font-size:.94rem;
+}
+.btn.primary{background:var(--gold);color:var(--gold-ink);border-color:var(--gold)}
+.btn.primary:hover{filter:brightness(1.06);color:var(--gold-ink)}
+.btn:hover{border-color:var(--teal)}
+.hero{padding:56px 0 36px;display:grid;grid-template-columns:1.35fr 1fr;gap:28px;align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:1fr;padding:36px 0 24px}}
+.kicker{
+  display:inline-flex;align-items:center;gap:8px;
+  padding:5px 12px;border-radius:999px;border:1px solid var(--border);
+  background:var(--surface);color:var(--gold);font-size:.84rem;font-weight:600;
+}
+h1{font-size:clamp(2rem,4vw,3.15rem);line-height:1.12;margin:14px 0 14px;letter-spacing:-.02em}
+.lead{font-size:1.08rem;color:var(--muted);margin:0 0 22px;max-width:62ch}
+.cta-row{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:20px}
+.stats-bar{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}
+.stat{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 14px}
+.stat strong{display:block;font-size:1.15rem;color:var(--gold)}
+.stat span{font-size:.82rem;color:var(--muted)}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:20px}
+pre{
+  margin:0;padding:14px;border-radius:10px;background:#07090d;border:1px solid var(--border);
+  color:#e2e8f0;overflow-x:auto;font-size:.84rem;line-height:1.5;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
+}
+code{
+  font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
+  font-size:.88em;background:#0d121b;padding:2px 6px;border-radius:6px;border:1px solid var(--border);
+}
+section.sec{padding:36px 0;border-top:1px solid rgba(38,50,72,.55)}
+.sec-head{margin-bottom:20px}
+.sec-head h2{font-size:1.65rem;margin:0 0 6px;letter-spacing:-.01em}
+.sec-head p{margin:0;color:var(--muted);max-width:70ch}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.grid.two{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:18px;display:flex;flex-direction:column;gap:8px}
+.card h3{margin:0;font-size:1.05rem;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pill{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:.76rem;font-weight:600;background:#0f1726;border:1px solid var(--border);color:var(--muted)}
+.pill.good{color:var(--teal);border-color:rgba(45,212,191,.4)}
+.pill.gold{color:var(--gold);border-color:rgba(243,194,71,.4)}
+.muted{color:var(--muted);font-size:.93rem}
+table{width:100%;border-collapse:collapse;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;font-size:.9rem}
+th,td{padding:11px 14px;text-align:left;border-bottom:1px solid var(--border);vertical-align:top}
+th{background:var(--surface-2);color:var(--text);font-weight:600}
+tr:last-child td{border-bottom:0}
+details{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:10px}
+summary{cursor:pointer;font-weight:600}
+details p{margin:10px 0 0;color:var(--muted);font-size:.94rem}
+footer.foot{border-top:1px solid var(--border);padding:28px 0 40px;color:var(--muted);font-size:.88rem}
+.foot-row{display:flex;justify-content:space-between;flex-wrap:wrap;gap:14px;align-items:center}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <nav>
-    <div class="brand"><span class="hex">0x62</span> Aristotele <span class="tag tag-gold">v0.6.0</span></div>
-    <div class="nav-links">
-      <a href="./studio.html">Live Studio</a>
-      <a href="#install">Install</a>
-      <a href="#studio">Hybrid Studio</a>
-      <a href="#memory">MemPalace + Honcho</a>
-      <a href="#providers">Providers</a>
-      <a href="https://github.com/8b-is/aristotele">GitHub</a>
-      <a href="https://github.com/8b-is/aristotele/releases/tag/v0.6.0">Releases</a>
-    </div>
-  </nav>
+<a class="skip-link" href="#main">Skip to main content</a>
 
-  <header class="hero" id="install">
-    <div class="pill">#BuildHybridAI 2026 · Firebase AI Logic (Gemini Nano + Cloud Gemini 2.5) · 0 crates.io deps · 1.2 MiB</div>
-    <h1>Hybrid Sovereign AI: On-Device First, Cloud Gemini When Needed.</h1>
-    <p class="sub">
-      One calm Studio powered by <strong>Firebase AI Logic v13.4.0</strong> (Chrome <strong>Gemini Nano</strong>
-      on-device + Cloud <code>gemini-2.5-flash</code> / <code>gemini-2.5-pro</code> escalation &amp; Multimodal images),
-      grounded in a <code>1.2 MiB</code> zero-dependency Rust core with <strong>MemPalace + Honcho</strong> memory,
-      <strong>6 themes</strong>, and <a href="https://github.com/8b-is/kolibry">kolibry</a> Metal/NEON kernels.
-    </p>
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <a class="brand" href="./">
+      <img src="./icons/icon-192.png" alt="Aristotele logo" width="32" height="32" style="border-radius:8px">
+      <span>Aristotele <span class="pill gold">v0.7.0</span></span>
+    </a>
+    <nav class="nav" aria-label="Primary">
+      <a href="#hybrid">Hybrid AI</a>
+      <a href="#maple">Maple 20B</a>
+      <a href="#webmcp">WebMCP &amp; Skills</a>
+      <a href="#lan">LAN &amp; Offline</a>
+      <a href="#ecosystem">8b-is &amp; HF</a>
+      <a href="#security">Security</a>
+      <a href="./HUMAN_SETUP_TODO.md">Setup Guide</a>
+      <a class="btn primary" href="./studio.html">Open Studio</a>
+    </nav>
+  </div>
+</header>
 
-    <div class="install-box">
-      <div class="tabs">
-        <button class="tab active" onclick="setInstall('unix', this)">macOS / Linux / WSL2</button>
-        <button class="tab" onclick="setInstall('win', this)">Windows (PowerShell)</button>
-        <button class="tab" onclick="setInstall('cargo', this)">Cargo (Any OS)</button>
-        <button class="tab" onclick="setInstall('nostd', this)">Bare-Metal #![no_std]</button>
+<main id="main" class="wrap">
+  <section class="hero" aria-labelledby="hero-title">
+    <div>
+      <span class="kicker">Zero External Crates &middot; 0 Unsafe Rust &middot; Hybrid On-Device + Cloud + LAN</span>
+      <h1 id="hero-title">Your Personal Hybrid AI Runtime &amp; Studio</h1>
+      <p class="lead">Run Chrome Gemini Nano privately in your browser, escalate seamlessly through Firebase AI Logic (<code>AgentPlatformBackend</code> &amp; <code>GoogleAIBackend</code>), probe <code>llama.cpp</code> Maple 20B-A1B Ternary MoE, or connect air-gapped LAN GPUs &mdash; all from one hardened Rust binary.</p>
+      <div class="cta-row">
+        <a class="btn primary" href="./studio.html">Launch Live Studio</a>
+        <a class="btn" href="https://github.com/8b-is/aristotele/releases/tag/v0.7.0" rel="noopener noreferrer">Download v0.7.0</a>
+        <a class="btn" href="./HUMAN_SETUP_TODO.md">Firebase &amp; DNS Checklist</a>
       </div>
-      <div class="cmd-row">
-        <code id="install-cmd">curl -fsSL https://raw.githubusercontent.com/8b-is/aristotele/main/scripts/install.sh | sh</code>
-        <button class="copy-btn" onclick="copyInstall()">Copy</button>
+      <div class="stats-bar">
+        <div class="stat"><strong>0</strong><span>External crates &amp; unsafe blocks</span></div>
+        <div class="stat"><strong id="metric-bin-macos">1.34 MiB</strong><span>macOS arm64 (1.38 MiB Linux musl)</span></div>
+        <div class="stat"><strong>256E / 8A</strong><span>Maple 20B-A1B MoE support</span></div>
+        <div class="stat"><strong>24 + 18</strong><span>AI providers &amp; 8b-is projects</span></div>
       </div>
     </div>
 
-    <div class="cta-row">
-      <a class="btn btn-primary" href="./studio.html">Try Live Hybrid Studio</a>
-      <a class="btn btn-ghost" href="https://github.com/8b-is/aristotele/releases/tag/v0.6.0">Download v0.6.0</a>
-      <a class="btn btn-ghost" href="https://github.com/8b-is/aristotele/blob/main/docs/DEVPOST_SUBMISSION.md">Devpost Kit</a>
-      <a class="btn btn-ghost" href="https://github.com/8b-is/aristotele">View Source on GitHub</a>
-    </div>
-  </header>
+    <div class="panel">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+        <strong>60-Second Quickstart</strong>
+        <span class="pill good">OS-Agnostic</span>
+      </div>
+<pre><code># macOS / Linux installer
+curl -fsSL https://raw.githubusercontent.com/8b-is/aristotele/main/scripts/install.sh | sh
 
-  <div class="stats">
-    <div class="stat">
-      <div class="num">Firebase + Local</div>
-      <div class="lbl"><code>firebasejs/13.4.0</code> hybrid router (<code>PREFER_ON_DEVICE</code> Gemini Nano + Gemini 2.5)</div>
+# Launch local Studio on :1337
+aristotele app
+
+# Air-gapped local mode (zero network)
+aristotele --local-only tui
+
+# Attach a LAN Ollama / vLLM / Maple node
+aristotele --provider http://127.0.0.1:8080/v1 app</code></pre>
+      <p class="muted" style="margin:12px 0 0">Includes native MCP (<code>stdio</code> + HTTP + WebMCP), A2A agent card, Honcho + MemPalace memory, and cryptographic <code>SPHIST/1</code> WAL continuity.</p>
     </div>
-    <div class="stat">
-      <div class="num">0.448 µs</div>
-      <div class="lbl"><code>O(1)</code> Engram lookup with canonical <code>pack5</code> fingerprints &amp; 1-click unpin</div>
+  </section>
+
+  <section id="hybrid" class="sec" aria-labelledby="hybrid-title">
+    <div class="sec-head">
+      <h2 id="hybrid-title">Firebase AI Logic + Chrome Gemini Nano Hybrid Engine</h2>
+      <p>Keep private prompts on-device by default while unlocking Gemini 2.5 Flash/Pro multimodal reasoning, Google Search Grounding, and browser-native function calling whenever needed.</p>
     </div>
-    <div class="stat">
-      <div class="num">5.56 µs</div>
-      <div class="lbl">Complete <code>F_TOSS</code> 9-step BeeHive deliberation + <code>SPHIST/1</code> WAL commit</div>
+    <div class="grid">
+      <article class="card">
+        <h3><span>Hybrid Routing Modes</span><span class="pill good">firebase@13.4.0</span></h3>
+        <p class="muted">Switch live between <strong>Hybrid Auto</strong> (<code>prefer_on_device</code>), <strong>Private Only</strong> (<code>only_on_device</code>), <strong>Cloud First</strong> (<code>prefer_in_cloud</code>), and <strong>Local Rust / LAN</strong> (<code>local_rust</code>).</p>
+      </article>
+      <article class="card">
+        <h3><span>Agent Platform &amp; Developer APIs</span><span class="pill">Dual Backend</span></h3>
+        <p class="muted">Supports both <code>GoogleAIBackend</code> (Gemini Developer API free tier) and canonical <code>AgentPlatformBackend</code> (formerly Vertex AI in Firebase), plus optional App Check (<code>ReCaptchaEnterpriseProvider</code>).</p>
+      </article>
+      <article class="card">
+        <h3><span>Full Multimodal + Grounding</span><span class="pill gold">Image / PDF / Audio / Video</span></h3>
+        <p class="muted">Attach <code>PNG</code>, <code>JPG</code>, <code>WebP</code>, <code>PDF</code>, <code>MP3</code>, <code>WAV</code>, <code>OGG</code>, or <code>MP4</code> directly into Gemini <code>inlineData</code> streams and optionally enable <code>googleSearch</code> grounding citations.</p>
+      </article>
     </div>
-    <div class="stat">
-      <div class="num">6.74M / sec</div>
-      <div class="lbl"><code>0x62</code> BLAKE3-256 wire seals (<code>7.41 ms</code> / 50k frames) · MemPalace + 6 Themes</div>
+  </section>
+
+  <section id="maple" class="sec" aria-labelledby="maple-title">
+    <div class="sec-head">
+      <h2 id="maple-title">Maple 20B-A1B Ternary MoE (<code>llama.cpp#27000</code>)</h2>
+      <p>Native pure-Rust ternary codecs and zero-copy GGUF scanner engineered for <code>deepgrove/maple-preview</code> and <code>kolibry</code> <code>pack5</code> inference.</p>
+    </div>
+    <div class="grid two">
+      <article class="card">
+        <h3><span>Ternary Block &amp; Sparsity Specs</span><span class="pill good">96.875% Sparse</span></h3>
+        <ul class="muted" style="margin:0;padding-left:18px">
+          <li><code>24</code> layers in <code>3:1</code> cadence (<code>18</code> SWA-512 + <code>6</code> Global attention)</li>
+          <li><code>256</code> routed experts with <code>8</code> active per token (<code>norm_topk_prob = true</code>)</li>
+          <li><code>GGML_TYPE_TQ1_0</code> (<code>54B</code> / 256 trits, <code>1.69 bpw</code>) &amp; <code>GGML_TYPE_TQ2_0</code> (<code>66B</code>, <code>2.06 bpw</code>)</li>
+          <li>Kolibry <code>pack5</code> compresses 5 trits/byte (<code>1.60 bpw</code>) alongside zero-copy GGUF probing</li>
+        </ul>
+      </article>
+      <article class="card">
+        <h3><span>Verified Build &amp; Probe Telemetry</span><span class="pill gold">aristotele bench</span></h3>
+        <p id="metric-bench-summary" class="muted">Observed on <code>macos/aarch64</code> (Apple M1 Max, <code>v0.7.0</code>): <code>50,000</code> BLAKE3 <code>0x62</code> seals in <code>4.30 ms</code> (<code>11.63M frames/s</code>), <code>0.258 us</code> O(1) Engram lookup, Maple 20B-A1B <code>8/256</code> sparsity (<code>820 KiB</code> pack5 vs <code>864 KiB</code> TQ1_0 vs <code>8,192 KiB</code> FP16, <code>163.1 us</code> 2-bit / <code>910.2 us</code> pack5, <code>max_err=0.00000</code>).</p>
+        <pre><code>llama-server -hf deepgrove/maple-preview --port 8080
+aristotele --provider maple app</code></pre>
+      </article>
+    </div>
+  </section>
+
+  <section id="webmcp" class="sec" aria-labelledby="webmcp-title">
+    <div class="sec-head">
+      <h2 id="webmcp-title">Built-In WebMCP &amp; Six One-Click Skills</h2>
+      <p>Both local IDE agents and in-page Gemini tool calls can discover and invoke Aristotele capabilities cleanly without external wrappers.</p>
+    </div>
+    <div class="grid two">
+      <article class="card">
+        <h3><span>WebMCP &amp; Discovery Surfaces</span><span class="pill good">MCP 2025-03-26</span></h3>
+        <p class="muted">Exposes <code>window.AristoteleWebMCP</code> &amp; <code>navigator.modelContext</code> in-browser (<code>local_hardware_probe</code>, <code>maple_20b_a1b_probe</code>, <code>memory_palace_search</code>, <code>session_export_markdown</code>), plus HTTP <code>POST /mcp</code>, <code>/.well-known/mcp.json</code>, <code>/.well-known/agent.json</code>, <code>/llms.txt</code>, and <code>/llms-full.txt</code>.</p>
+      </article>
+      <article class="card">
+        <h3><span>6 Built-In Workflow Skills</span><span class="pill">/v1/skills</span></h3>
+        <p class="muted">Launch <strong>Maple 20B-A1B MoE Probe</strong>, <strong>Security &amp; Secret Audit</strong>, <strong>Smart-Tree Repo Cartography</strong>, <strong>MemPalace + Honcho Recall</strong>, <strong>LAN / Offline Node Doctor</strong>, or <strong>WebMCP + Google Grounding</strong> in one click inside Studio.</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="lan" class="sec" aria-labelledby="lan-title">
+    <div class="sec-head">
+      <h2 id="lan-title">LAN, On-Device &amp; Air-Gapped Offline Setup</h2>
+      <p>Zero cloud lock-in. Pair Aristotele Studio or CLI with local Metal/CUDA/CPU servers on your machine or trusted LAN nodes.</p>
+    </div>
+    <div class="grid">
+      <article class="card">
+        <h3><span>Air-Gapped Sovereign Local</span><span class="pill good">--local-only</span></h3>
+        <p class="muted">Blocks all outbound network calls at the runtime router; executes Kolibry ternary reasoning, Honcho + MemPalace storage, and Engram hash lookup completely offline.</p>
+      </article>
+      <article class="card">
+        <h3><span>Ollama, vLLM &amp; LM Studio</span><span class="pill">OpenAI /v1</span></h3>
+        <p class="muted">Auto-detects <code>127.0.0.1:11434</code> (Ollama), <code>:1234</code> (LM Studio), <code>:8000</code> (vLLM), or custom LAN IPs via the Studio <strong>LAN Setup Wizard</strong>.</p>
+      </article>
+      <article class="card">
+        <h3><span>MLX-QUANT &amp; RustyNanoKVM</span><span class="pill gold">Apple Silicon + LAN</span></h3>
+        <p class="muted">Direct integration with <code>8b-is/MLX-QUANT</code> (<code>12.80x</code> Metal/AVX2/CUDA compression) and <code>RustyNanoKVM</code> worker nodes over trusted local networks.</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="ecosystem" class="sec" aria-labelledby="eco-title">
+    <div class="sec-head">
+      <h2 id="eco-title">Hugging Face Catalog (<code>eightb</code> &amp; <code>PeetPedro</code>) &amp; <code>8b-is</code> Stack</h2>
+      <p>13 live-verified Hugging Face checkpoints/datasets and 18 open-source <code>8b-is</code> projects integrated across Aristotele Studio and <code>GET /v1/models/catalog</code>.</p>
+    </div>
+    <div style="overflow-x:auto">
+      <table>
+        <thead>
+          <tr><th>Model / Project</th><th>Author / Scope</th><th>Format / Role</th><th>Quick Launch / Link</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>deepgrove/maple-preview</code></td><td>deepgrove</td><td>TQ1_0 / TQ2_0 Ternary MoE (256E/8A)</td><td><a href="https://huggingface.co/deepgrove/maple-preview" rel="noopener noreferrer">HF Model</a></td></tr>
+          <tr><td><code>eightb/nostd-rust-coder-ternary-engram-v1</code></td><td>eightb</td><td>no_std Rust ternary coder + Engram</td><td><a href="https://huggingface.co/eightb/nostd-rust-coder-ternary-engram-v1" rel="noopener noreferrer">HF Model</a></td></tr>
+          <tr><td><code>eightb/omnispherepop-benchmarks</code></td><td>eightb</td><td>Parquet traces for SpherePop &amp; MLX-QUANT</td><td><a href="https://huggingface.co/datasets/eightb/omnispherepop-benchmarks" rel="noopener noreferrer">HF Dataset</a></td></tr>
+          <tr><td><code>PeetPedro/Qwen3.8-27B-ColdFusion-Heretic-ManusDistill-v1</code></td><td>PeetPedro</td><td>27B agentic reasoning &amp; coding distill</td><td><a href="https://huggingface.co/PeetPedro/Qwen3.8-27B-ColdFusion-Heretic-ManusDistill-v1" rel="noopener noreferrer">HF Model</a></td></tr>
+          <tr><td><code>PeetPedro/qwen4_exp-8b-obliterated-abliterated-kompress-ultra</code></td><td>PeetPedro</td><td>High-throughput 8B compressed reasoning</td><td><a href="https://huggingface.co/PeetPedro/qwen4_exp-8b-obliterated-abliterated-kompress-ultra" rel="noopener noreferrer">HF Model</a></td></tr>
+          <tr><td><code>PeetPedro/qwen2.5-coder-32b-heretic-swe-sft</code></td><td>PeetPedro</td><td>32B software engineering agentic SFT</td><td><a href="https://huggingface.co/PeetPedro/qwen2.5-coder-32b-heretic-swe-sft" rel="noopener noreferrer">HF Model</a></td></tr>
+          <tr><td><code>8b-is</code> 18-Repo Stack</td><td>kolibry, omnispherepop, MLX-QUANT, design.vaked.dev, ayefire-family-hub, qwave, 8c-chat, tf-locoformer, smart-tree, smart-vault, ...</td><td>In-process + ecosystem integrations</td><td><a href="https://github.com/8b-is" rel="noopener noreferrer">github.com/8b-is</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="security" class="sec" aria-labelledby="sec-title">
+    <div class="sec-head">
+      <h2 id="sec-title">Security Hardening Audit (<code>SEC-01</code> &ndash; <code>SEC-07</code>)</h2>
+      <p>Built from first principles to run safely on developer workstations without leaking credentials or exposing localhost ports to malicious web tabs.</p>
+    </div>
+    <div class="grid">
+      <article class="card">
+        <h3><span>Loopback HTTP &amp; CSRF</span><span class="pill good">SEC-01 / SEC-04</span></h3>
+        <p class="muted">Strict <code>Host</code> DNS-rebinding rejection, validated loopback <code>Origin</code> CORS (zero wildcard <code>*</code>), <code>Sec-Fetch-Site: cross-site</code> blocking, CSP, and per-session <code>X-Aristotele-Token</code>.</p>
+      </article>
+      <article class="card">
+        <h3><span>Zero-Sink XSS &amp; Secretless Curl</span><span class="pill good">SEC-02 / SEC-03</span></h3>
+        <p class="muted">Full HTML/JS escaping, zero dynamic inline <code>onclick</code> template interpolations, HTTPS API keys written to RAII <code>0600</code> <code>--config</code> files (never in process <code>argv</code>).</p>
+      </article>
+      <article class="card">
+        <h3><span>Allowlisted CLIs &amp; 0600 Storage</span><span class="pill good">SEC-05 / SEC-06</span></h3>
+        <p class="muted">Subprocess bridges restricted to <code>claude</code>/<code>gemini</code>/<code>codex</code>/<code>ollama</code>, symlink-skipping workspace jail, <code>/dev/urandom</code> WAL key entropy, and atomic <code>0600</code> state writes.</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="faq" class="sec" aria-labelledby="faq-title">
+    <div class="sec-head">
+      <h2 id="faq-title">Frequently Asked Questions</h2>
+    </div>
+    <details>
+      <summary>Can I try Aristotele Studio in my browser without installing anything?</summary>
+      <p>Yes &mdash; open <a href="./studio.html">Aristotele Studio</a> directly. It boots into Chrome Gemini Nano (when enabled) or connects to your Firebase project via Firebase AI Logic with persistent browser memory, or automatically pairs with <code>aristotele app</code> on localhost.</p>
+    </details>
+    <details>
+      <summary>How do I set up Firebase, App Check, Chrome Gemini Nano, and <code>aristotele.vaked.dev</code> DNS?</summary>
+      <p>Follow every step in <a href="./HUMAN_SETUP_TODO.md">HUMAN_SETUP_TODO.md</a> &mdash; it covers Google AI vs. Agent Platform enablement, reCAPTCHA Enterprise App Check debug tokens, Cloudflare CNAME records, Chrome flags, and Devpost submission prep.</p>
+    </details>
+    <details>
+      <summary>What platforms and targets does Aristotele compile for?</summary>
+      <p>macOS Apple Silicon (<code>aarch64-apple-darwin</code>), Linux static musl (<code>aarch64-unknown-linux-musl</code>), macOS Intel (<code>x86_64-apple-darwin</code>), and bare-metal <code>#![no_std]</code> (<code>aarch64-unknown-none</code>) on <code>aristotele-engine</code> &amp; kernel crates.</p>
+    </details>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-row">
+    <div><strong>Aristotele v0.7.0</strong> &middot; Sovereign Hybrid AI Runtime by <a href="https://github.com/8b-is" rel="noopener noreferrer">8b-is</a></div>
+    <div style="display:flex;gap:14px;flex-wrap:wrap">
+      <a href="./studio.html">Studio</a>
+      <a href="./llms.txt">llms.txt</a>
+      <a href="./llms-full.txt">llms-full.txt</a>
+      <a href="./.well-known/mcp.json">mcp.json</a>
+      <a href="./.well-known/agent.json">agent.json</a>
+      <a href="https://github.com/8b-is/aristotele/blob/main/SECURITY.md" rel="noopener noreferrer">SECURITY.md</a>
     </div>
   </div>
-
-  <section id="studio">
-    <h2>Firebase AI Logic Hybrid Studio &amp; 6-Tab TUI</h2>
-    <p class="sec-sub">Open the zero-install <a href="./studio.html">Live Hybrid Studio</a> directly in your browser (with Firebase Hosting scaffold in <code>firebase-app/</code>), or run <code>aristotele app</code> locally for full filesystem memory, MCP tools, and sovereign compute.</p>
-    <div class="grid-3">
-      <div class="card">
-        <h3>Firebase Hybrid Routing <span class="tag tag-gold">New in v0.6</span></h3>
-        <p>Official <code>firebasejs/13.4.0</code> router supporting <code>PREFER_ON_DEVICE</code> Gemini Nano, streaming Cloud Gemini 2.5 Flash/Pro, Multimodal images, App Check, and a live Privacy Meter.</p>
-      </div>
-      <div class="card">
-        <h3>MemPalace + Honcho Built-In <span class="tag">Grounded Memory</span></h3>
-        <p>Remember anything naturally, browse Wings &amp; Rooms, unpin stale Engrams cleanly, and ground relevant personal context directly into Firebase Hybrid prompts via <code>/v1/memory/context</code>.</p>
-      </div>
-      <div class="card">
-        <h3>Clean Non-Tech SVG Studio <span class="tag">6 Themes</span></h3>
-        <p>Hermes-style multi-session chat, crisp SVG navigation, 1-click Local AI detection, paste-JSON Firebase setup, and 6 themes from Daylight Paper to High Contrast.</p>
-      </div>
-    </div>
-  </section>
-
-  <section id="providers">
-    <h2>Every Model Provider &amp; Protocol Seam</h2>
-    <p class="sec-sub">Use your existing subscriptions, local loopback runtimes, sovereign LAN GPUs, or cloud API keys interchangeably with automatic fallback.</p>
-    <div class="proto-grid">
-      <div class="proto"><code>Local &amp; LAN HTTP</code><div><code>kolibry</code> (in-process), <code>ollama</code>, <code>osaurus</code>, <code>lmstudio</code>, <code>llamacpp</code>, <code>vllm</code>, <code>a6000.8b.is</code></div></div>
-      <div class="proto"><code>Cloud HTTPS</code><div><code>openai</code>, <code>anthropic</code>, <code>gemini</code>, <code>openrouter</code>, <code>nous</code>, <code>deepseek</code>, <code>groq</code>, <code>xai</code>, <code>mistral</code>, <code>together</code>, <code>fireworks</code>, <code>github</code></div></div>
-      <div class="proto"><code>Subscription CLIs</code><div>Hermes-style zero-API-billing bridges: <code>cli:claude</code>, <code>cli:gemini</code>, <code>cli:codex</code>, <code>cli:ollama</code></div></div>
-      <div class="proto"><code>Multi-Protocol Server</code><div><code>/v1/chat/completions</code> (OpenAI), <code>/v1/messages</code> (Anthropic), <code>/mcp</code> + <code>stdio</code> (MCP 2.0), <code>/a2a</code>, <code>/v1/webhook</code>, Web UI</div></div>
-    </div>
-  </section>
-
-  <section id="memory">
-    <h2>Hermes-Style Persistent Memory &amp; Sovereign Safety</h2>
-    <p class="sec-sub">Automatic initialization in <code>~/.aristotele</code> (or <code>ARISTOTELE_HOME</code>) with cryptographic <code>honest-auth</code> gates.</p>
-    <div class="grid-3">
-      <div class="card">
-        <h3>MEMORY / USER / SOUL <span class="tag">Default Memory</span></h3>
-        <p>Persistent Markdown memory bootstrapped via <code>aristotele setup</code>, injected cleanly into prompts and searchable via <code>aristotele memory search</code> and MCP resources.</p>
-      </div>
-      <div class="card">
-        <h3>SPHIST/1 + honest-auth <span class="tag">4-Rung Policy</span></h3>
-        <p>Chain-of-thought carries zero authority. Commands require valid <code>Rung0..3</code> witnesses plus <code>policy.json</code> checks; <code>REFUSE</code> preserves world state.</p>
-      </div>
-      <div class="card">
-        <h3>HIVE-RL Originist Loop <span class="tag">g=0 Only</span></h3>
-        <p>Exports witness-verified sessions into <code>SKILL.md</code> cards, immutable 1.58-bit <code>.ospop</code> capsules, and ShareGPT <code>trajectories.jsonl</code> without synthetic drift.</p>
-      </div>
-    </div>
-  </section>
-
-  <section id="ecosystem">
-    <h2>Wired <code>8b-is</code> Sovereign Stack</h2>
-    <p class="sec-sub">Built to compose cleanly with the broader <code>8b-is</code> open-source Rust &amp; assembly ecosystem.</p>
-    <div class="grid-3">
-      <div class="card">
-        <h3><a href="https://github.com/8b-is/kolibry">8b-is/kolibry</a> <span class="tag tag-gold">In-Process</span></h3>
-        <p>Pure bare-metal ASM (NEON/SDOT, AVX2/AVX-512), Metal &amp; CUDA/PM4 quantized inference + 1.6-bpw <code>omnispherepop</code> <code>pack5</code>.</p>
-      </div>
-      <div class="card">
-        <h3><a href="https://github.com/8b-is/smart-tree">8b-is/smart-tree</a> <span class="tag">MCP + .m8</span></h3>
-        <p>MEM8 quantum AST context tools synced with Aristotele's <code>.aye_consciousness.m8</code> export and bidirectional MCP client.</p>
-      </div>
-      <div class="card">
-        <h3><a href="https://github.com/8b-is/crabcc">8b-is/crabcc</a> <span class="tag">MCP Tool</span></h3>
-        <p>Rust + SQLite + Tantivy + tree-sitter symbol index integrated natively as <code>crabcc_query</code> (47–4400x faster than grep).</p>
-      </div>
-      <div class="card">
-        <h3><a href="https://github.com/8b-is/smart-vault">8b-is/smart-vault</a> <span class="tag">Second Brain</span></h3>
-        <p><code>#![no_std]</code>+ASM Obsidian memory graph interoperable with <code>MEMORY.md</code> and <code>SKILL.md</code> knowledge stores.</p>
-      </div>
-      <div class="card">
-        <h3><a href="https://github.com/8b-is/spherepop-kernel">spherepop-kernel</a> &amp; <a href="https://github.com/8b-is/wupz">wupz</a> <span class="tag tag-gold">Kernel</span></h3>
-        <p>Deterministic <code>POP / REFUSE / BIND / COLLAPSE</code> reduction history paired with cache-line-aligned 64-byte <code>0x62</code> seals.</p>
-      </div>
-      <div class="card">
-        <h3><a href="https://github.com/8b-is/RustyNanoKVM">RustyNanoKVM</a> &amp; <a href="https://github.com/8b-is/substack-mcp-rs">substack-mcp-rs</a> <span class="tag">MCP Peers</span></h3>
-        <p>Connect remote IP-KVM hardware control and Substack MCP 2.0 servers directly through capability-gated <code>aristotele mcp-call</code>.</p>
-      </div>
-    </div>
-  </section>
-
-  <section>
-    <h2>Quick Start &amp; Doctor Check (Apple M1 Max, <code>macos/aarch64</code>)</h2>
-<pre class="term">$ aristotele app      # Launches Hybrid Studio WebApp at http://127.0.0.1:1337/
-$ aristotele tui      # Opens 6-tab terminal dashboard
-$ aristotele doctor
-Aristotele Doctor (v0.6.0)
-  Platform:  os=macos arch=aarch64 cpu=aarch64-neon-4row-sdot gpu=apple-metal-lut-1cb (metal=true) threads=10
-  Home dir:  ~/.aristotele (initialized · home-scoped sovereign.key)
-  WAL audit: OK (persistent across working directories)
-  Hybrid AI: Firebase AI Logic (PREFER_ON_DEVICE + Gemini 2.5) · 23 local/cloud presets
-  Memory:    MemPalace (Wings/Rooms/KG/Tunnels/Diary) + Honcho + MEMORY.md</pre>
-  </section>
-
-  <footer>
-    <div>Apache-2.0 License · <a href="https://github.com/8b-is">github.com/8b-is</a></div>
-    <div>Built with zero <code>crates.io</code> runtime dependencies.</div>
-  </footer>
-</div>
-
-<script>
-const CMDS = {
-  unix: "curl -fsSL https://raw.githubusercontent.com/8b-is/aristotele/main/scripts/install.sh | sh",
-  win:  "irm https://raw.githubusercontent.com/8b-is/aristotele/main/scripts/install.ps1 | iex",
-  cargo:"cargo install --git https://github.com/8b-is/aristotele aristotele-cli && aristotele setup",
-  nostd:"RUSTFLAGS=\"\" cargo check --target aarch64-unknown-none -p aristotele-spherepop -p aristotele-beehive -p aristotele-hiverl --no-default-features"
-};
-function setInstall(k, btn){
-  document.querySelectorAll('.tab').forEach(b=>b.classList.remove('active'));
-  btn.classList.add('active');
-  document.getElementById('install-cmd').textContent = CMDS[k];
-}
-function copyInstall(){
-  const txt = document.getElementById('install-cmd').textContent;
-  navigator.clipboard.writeText(txt).then(()=>{
-    const b = document.querySelector('.copy-btn');
-    b.textContent = 'Copied!';
-    setTimeout(()=>b.textContent='Copy', 1500);
-  });
-}
-</script>
+</footer>
 </body>
 </html>

@@ -1,0 +1,50 @@
+{
+  "name": "Aristotele",
+  "description": "Zero-dependency safe Rust hybrid AI assistant unifying Chrome Gemini Nano on-device inference, Firebase AI Logic, Maple 20B-A1B Ternary MoE, Honcho + MemPalace memory, WebMCP browser tools, and 18 8b-is projects.",
+  "url": "https://aristotele.vaked.dev",
+  "provider": {
+    "organization": "8b-is",
+    "url": "https://github.com/8b-is/aristotele"
+  },
+  "version": "0.7.0",
+  "documentationUrl": "https://aristotele.vaked.dev/llms.txt",
+  "capabilities": {
+    "streaming": true,
+    "pushNotifications": false,
+    "stateTransitionHistory": true
+  },
+  "defaultInputModes": ["text/plain", "image/png", "image/jpeg", "image/webp", "application/pdf", "audio/mpeg", "audio/wav", "video/mp4"],
+  "defaultOutputModes": ["text/plain", "text/markdown", "application/json"],
+  "skills": [
+    {
+      "id": "maple_moe_probe",
+      "name": "Maple 20B-A1B MoE Probe",
+      "description": "Inspect 256E/8A sparse routing, SWA-512 3:1 layers, and TQ1_0 vs pack5 compression parity."
+    },
+    {
+      "id": "security_audit",
+      "name": "Security & Secret Audit",
+      "description": "Review local endpoints, Host/CORS/CSRF guards, 0600 key storage, and CLI allowlists."
+    },
+    {
+      "id": "repo_cartography",
+      "name": "Smart-Tree Repo Cartography",
+      "description": "Map codebase crates, entrypoints, and clean refactor targets."
+    },
+    {
+      "id": "palace_recall",
+      "name": "MemPalace + Honcho Recall",
+      "description": "Query Honcho user profile cards, MemPalace wings/drawers, and temporal KG triples."
+    },
+    {
+      "id": "lan_node_doctor",
+      "name": "LAN / Offline Node Doctor",
+      "description": "Diagnose Ollama, vLLM, llama.cpp Maple, or MLX-QUANT peers for offline use."
+    },
+    {
+      "id": "webmcp_bridge",
+      "name": "WebMCP + Google Grounding",
+      "description": "Invoke browser WebMCP tools or verify answers with Gemini Google Search Grounding."
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Aristotele 0x62 Sovereign BeeHive Logo">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#221e14"/>
+      <stop offset="55%" stop-color="#101521"/>
+      <stop offset="100%" stop-color="#090b0f"/>
+    </radialGradient>
+    <linearGradient id="goldGrad" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#ffd96b"/>
+      <stop offset="52%" stop-color="#f5c542"/>
+      <stop offset="100%" stop-color="#d49b17"/>
+    </linearGradient>
+    <linearGradient id="tealGrad" gradientUnits="userSpaceOnUse" x1="176" y1="164" x2="336" y2="302">
+      <stop offset="0%" stop-color="#5ff0e1"/>
+      <stop offset="100%" stop-color="#27b5a8"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bgGlow)"/>
+  <rect x="14" y="14" width="484" height="484" rx="100" fill="none" stroke="url(#goldGrad)" stroke-opacity="0.28" stroke-width="4"/>
+  <!-- Outer Sovereign Hexagon -->
+  <polygon points="256,64 422,160 422,352 256,448 90,352 90,160" fill="none" stroke="url(#goldGrad)" stroke-width="24" stroke-linejoin="round"/>
+  <!-- Inner BeeHive Shield Hex -->
+  <polygon points="256,120 374,188 374,324 256,392 138,324 138,188" fill="#141a26" stroke="#f5c542" stroke-opacity="0.45" stroke-width="8" stroke-linejoin="round"/>
+  <!-- Ternary {-1, 0, +1} Coupling Spokes -->
+  <g stroke="url(#tealGrad)" stroke-width="10" stroke-linecap="round">
+    <line x1="256" y1="256" x2="256" y2="164"/>
+    <line x1="256" y1="256" x2="176" y2="302"/>
+    <line x1="256" y1="256" x2="336" y2="302"/>
+  </g>
+  <!-- Center Crown & Ternary Nodes -->
+  <circle cx="256" cy="256" r="28" fill="url(#goldGrad)"/>
+  <circle cx="256" cy="164" r="18" fill="url(#tealGrad)"/>
+  <circle cx="176" cy="302" r="18" fill="url(#goldGrad)"/>
+  <circle cx="336" cy="302" r="18" fill="url(#tealGrad)"/>
+</svg>

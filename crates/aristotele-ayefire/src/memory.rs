@@ -6,7 +6,70 @@ use aristotele_spherepop::CapabilityRung;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+static ATOMIC_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+pub(crate) fn strip_ctrl(s: &str) -> String {
+    s.chars()
+        .filter(|&c| c != '\r' && c != '\n' && c != '\0')
+        .collect()
+}
+
+/// Ensure a directory exists with owner-only `0700` permissions on Unix.
+pub(crate) fn ensure_private_dir(dir: &Path) -> Result<(), String> {
+    fs::create_dir_all(dir)
+        .map_err(|e| format!("failed creating {}: {e}", dir.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+    }
+    Ok(())
+}
+
+/// Atomically write a sensitive file via a `0600` temp file + rename.
+pub(crate) fn write_private_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        ensure_private_dir(parent)?;
+    }
+    let seq = ATOMIC_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let fname = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("state");
+    let tmp = path.with_file_name(format!(".{fname}.tmp-{}-{seq}", std::process::id()));
+
+    let mut opts = OpenOptions::new();
+    opts.create(true).write(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts
+        .open(&tmp)
+        .map_err(|e| format!("failed opening temp {}: {e}", tmp.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = f.set_permissions(fs::Permissions::from_mode(0o600));
+    }
+    if let Err(e) = f.write_all(bytes) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("failed writing temp {}: {e}", tmp.display()));
+    }
+    if let Err(e) = f.flush() {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("failed flushing temp {}: {e}", tmp.display()));
+    }
+    drop(f);
+    fs::rename(&tmp, path).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("failed committing {}: {e}", path.display())
+    })
+}
 
 const DEFAULT_MEMORY_MD: &str = "# Aristotele Persistent Memory\n\n\
 Long-term architectural facts, workspace conventions, and verified findings are recorded here.\n\n\
@@ -34,6 +97,8 @@ pub struct FirebaseHybridConfig {
     pub cloud_model: String,
     pub app_check_site_key: String,
     pub app_check_debug: bool,
+    pub google_search_grounding: bool,
+    pub webmcp_tools: bool,
 }
 
 impl Default for FirebaseHybridConfig {
@@ -49,6 +114,8 @@ impl Default for FirebaseHybridConfig {
             cloud_model: "gemini-2.5-flash".to_string(),
             app_check_site_key: String::new(),
             app_check_debug: true,
+            google_search_grounding: false,
+            webmcp_tools: true,
         }
     }
 }
@@ -69,6 +136,11 @@ impl FirebaseHybridConfig {
                 JsonValue::Str(self.app_check_site_key.clone()),
             ),
             ("app_check_debug", JsonValue::Bool(self.app_check_debug)),
+            (
+                "google_search_grounding",
+                JsonValue::Bool(self.google_search_grounding),
+            ),
+            ("webmcp_tools", JsonValue::Bool(self.webmcp_tools)),
         ])
     }
 
@@ -78,37 +150,51 @@ impl FirebaseHybridConfig {
             c.enabled = b;
         }
         if let Some(s) = val.get("api_key").and_then(|v| v.as_str()) {
-            c.api_key = s.trim().to_string();
+            c.api_key = strip_ctrl(s.trim());
         }
         if let Some(s) = val.get("auth_domain").and_then(|v| v.as_str()) {
-            c.auth_domain = s.trim().to_string();
+            c.auth_domain = strip_ctrl(s.trim());
         }
         if let Some(s) = val.get("project_id").and_then(|v| v.as_str()) {
-            c.project_id = s.trim().to_string();
+            c.project_id = strip_ctrl(s.trim());
         }
         if let Some(s) = val.get("app_id").and_then(|v| v.as_str()) {
-            c.app_id = s.trim().to_string();
+            c.app_id = strip_ctrl(s.trim());
         }
-        if let Some(s) = val.get("backend").and_then(|v| v.as_str())
-            && !s.trim().is_empty()
-        {
-            c.backend = s.trim().to_string();
+        if let Some(s) = val.get("backend").and_then(|v| v.as_str()) {
+            let norm = strip_ctrl(s.trim());
+            c.backend = if norm == "agent_platform" || norm == "vertex_ai" {
+                "agent_platform".to_string()
+            } else {
+                "google_ai".to_string()
+            };
         }
-        if let Some(s) = val.get("inference_mode").and_then(|v| v.as_str())
-            && !s.trim().is_empty()
-        {
-            c.inference_mode = s.trim().to_string();
+        if let Some(s) = val.get("inference_mode").and_then(|v| v.as_str()) {
+            let norm = strip_ctrl(s.trim());
+            if matches!(
+                norm.as_str(),
+                "prefer_on_device" | "only_on_device" | "prefer_in_cloud" | "only_in_cloud"
+            ) {
+                c.inference_mode = norm;
+            }
         }
-        if let Some(s) = val.get("cloud_model").and_then(|v| v.as_str())
-            && !s.trim().is_empty()
-        {
-            c.cloud_model = s.trim().to_string();
+        if let Some(s) = val.get("cloud_model").and_then(|v| v.as_str()) {
+            let clean = strip_ctrl(s.trim());
+            if !clean.is_empty() {
+                c.cloud_model = clean;
+            }
         }
         if let Some(s) = val.get("app_check_site_key").and_then(|v| v.as_str()) {
-            c.app_check_site_key = s.trim().to_string();
+            c.app_check_site_key = strip_ctrl(s.trim());
         }
         if let Some(b) = val.get("app_check_debug").and_then(|v| v.as_bool()) {
             c.app_check_debug = b;
+        }
+        if let Some(b) = val.get("google_search_grounding").and_then(|v| v.as_bool()) {
+            c.google_search_grounding = b;
+        }
+        if let Some(b) = val.get("webmcp_tools").and_then(|v| v.as_bool()) {
+            c.webmcp_tools = b;
         }
         c
     }
@@ -258,6 +344,21 @@ impl Default for PolicyConfig {
                 "shutdown".to_string(),
                 "reboot".to_string(),
                 "format".to_string(),
+                "sh".to_string(),
+                "bash".to_string(),
+                "zsh".to_string(),
+                "dash".to_string(),
+                "fish".to_string(),
+                "cmd".to_string(),
+                "powershell".to_string(),
+                "pwsh".to_string(),
+                "sudo".to_string(),
+                "su".to_string(),
+                "doas".to_string(),
+                "chmod".to_string(),
+                "chown".to_string(),
+                "kill".to_string(),
+                "pkill".to_string(),
             ],
             allowed_programs: Vec::new(),
         }
@@ -539,12 +640,9 @@ pub struct MemoryStore {
 impl MemoryStore {
     /// Load or initialize `~/.aristotele` without overwriting existing user memory files.
     pub fn open_or_bootstrap(home_dir: PathBuf) -> Result<Self, String> {
-        fs::create_dir_all(&home_dir)
-            .map_err(|e| format!("failed creating home dir {}: {e}", home_dir.display()))?;
-        fs::create_dir_all(home_dir.join("sessions"))
-            .map_err(|e| format!("failed creating sessions dir: {e}"))?;
-        fs::create_dir_all(home_dir.join("skills"))
-            .map_err(|e| format!("failed creating skills dir: {e}"))?;
+        ensure_private_dir(&home_dir)?;
+        ensure_private_dir(&home_dir.join("sessions"))?;
+        ensure_private_dir(&home_dir.join("skills"))?;
 
         write_if_missing(&home_dir.join("MEMORY.md"), DEFAULT_MEMORY_MD)?;
         write_if_missing(&home_dir.join("USER.md"), DEFAULT_USER_MD)?;
@@ -559,8 +657,7 @@ impl MemoryStore {
                 .unwrap_or_default()
         } else {
             let cfg = UserConfig::default();
-            fs::write(&cfg_path, cfg.to_json().to_json_string())
-                .map_err(|e| format!("failed writing {}: {e}", cfg_path.display()))?;
+            write_private_atomic(&cfg_path, cfg.to_json().to_json_string().as_bytes())?;
             cfg
         };
 
@@ -573,8 +670,7 @@ impl MemoryStore {
                 .unwrap_or_default()
         } else {
             let pol = PolicyConfig::default();
-            fs::write(&pol_path, pol.to_json().to_json_string())
-                .map_err(|e| format!("failed writing {}: {e}", pol_path.display()))?;
+            write_private_atomic(&pol_path, pol.to_json().to_json_string().as_bytes())?;
             pol
         };
 
@@ -590,8 +686,7 @@ impl MemoryStore {
             let conns = default_connectors();
             let raw = JsonValue::Arr(conns.iter().map(ConnectorConfig::to_json).collect())
                 .to_json_string();
-            fs::write(&conn_path, raw)
-                .map_err(|e| format!("failed writing {}: {e}", conn_path.display()))?;
+            write_private_atomic(&conn_path, raw.as_bytes())?;
             conns
         };
 
@@ -605,28 +700,22 @@ impl MemoryStore {
 
     pub fn save_config(&self) -> Result<(), String> {
         let cfg_path = self.home_dir.join("config.json");
-        fs::write(&cfg_path, self.config.to_json().to_json_string())
-            .map_err(|e| format!("failed saving config.json: {e}"))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&cfg_path, fs::Permissions::from_mode(0o600));
-        }
-        Ok(())
+        write_private_atomic(&cfg_path, self.config.to_json().to_json_string().as_bytes())
     }
 
     pub fn save_policy(&self) -> Result<(), String> {
-        fs::write(
-            self.home_dir.join("policy.json"),
-            self.policy.to_json().to_json_string(),
+        write_private_atomic(
+            &self.home_dir.join("policy.json"),
+            self.policy.to_json().to_json_string().as_bytes(),
         )
-        .map_err(|e| format!("failed saving policy.json: {e}"))
     }
 
     pub fn save_connectors(&self) -> Result<(), String> {
         let arr = JsonValue::Arr(self.connectors.iter().map(ConnectorConfig::to_json).collect());
-        fs::write(self.home_dir.join("connectors.json"), arr.to_json_string())
-            .map_err(|e| format!("failed saving connectors.json: {e}"))
+        write_private_atomic(
+            &self.home_dir.join("connectors.json"),
+            arr.to_json_string().as_bytes(),
+        )
     }
 
     pub fn upsert_connector(&mut self, conn: ConnectorConfig) -> Result<(), String> {
@@ -879,7 +968,25 @@ mod tests {
         assert_eq!(store.read_doc("USER.md").unwrap(), "# Custom User\n");
 
         assert!(store.policy.check_program("rm").is_err());
+        assert!(store.policy.check_program("sh").is_err());
+        assert!(store.policy.check_program("bash").is_err());
+        assert!(store.policy.check_program("sudo").is_err());
+        assert!(store.policy.check_program("/usr/bin/bash").is_err());
         assert!(store.policy.check_program("cargo").is_ok());
+
+        let fb_sanitized = FirebaseHybridConfig::from_json(
+            &JsonValue::parse(r#"{"enabled":true,"backend":"evil_backend","inference_mode":"bad_mode","api_key":"abc\ndef"}"#).unwrap(),
+        );
+        assert_eq!(fb_sanitized.backend, "google_ai");
+        assert_eq!(fb_sanitized.inference_mode, "prefer_on_device");
+        assert_eq!(fb_sanitized.api_key, "abcdef");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(tmp.join("config.json")).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
 
         store
             .upsert_connector(ConnectorConfig {

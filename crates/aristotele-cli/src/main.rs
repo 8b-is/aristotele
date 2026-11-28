@@ -488,6 +488,17 @@ fn cmd_verify() -> Result<(), String> {
         "[ok] kolibry 1.6-bpw pack5 128x512 parity: cpu_2bit={:.2}us cpu_pack5={:.2}us gpu_pack5={:?}us max_err={:.5}",
         probe.cpu_ternary_us, probe.cpu_pack5_us, probe.gpu_pack5_us, probe.parity_max_err
     );
+    let maple = KolibryEngine::eval_maple_moe_probe(256, 256, 0x27000)?;
+    println!(
+        "[ok] Maple 20B-A1B ternary MoE ({}/{} experts, SWA-512 {}:{} = {}:{}, TQ1_0/TQ2_0/pack5) parity: max_err={:.5}",
+        maple.active_experts,
+        maple.total_experts,
+        maple.swa_layers,
+        maple.global_layers,
+        maple.swa_layers / 6,
+        maple.global_layers / 6,
+        maple.parity_max_err
+    );
     Ok(())
 }
 
@@ -580,6 +591,17 @@ fn cmd_bench() -> Result<(), String> {
         probe.cpu_pack5_us,
         probe.gpu_pack5_us,
         probe.parity_max_err
+    );
+    let maple = KolibryEngine::eval_maple_moe_probe(1024, 512, 0x27000)?;
+    println!(
+        "  Maple 20B-A1B (8/256): pack5={} KiB vs TQ1_0={} KiB vs TQ2_0={} KiB vs FP16={} KiB | CPU pack5={:.1} us | 2-bit={:.1} us | max_err={:.5}",
+        maple.pack5_bytes / 1024,
+        maple.tq1_0_bytes / 1024,
+        maple.tq2_0_bytes / 1024,
+        maple.fp16_bytes / 1024,
+        maple.cpu_pack5_us,
+        maple.cpu_2bit_us,
+        maple.parity_max_err
     );
     Ok(())
 }

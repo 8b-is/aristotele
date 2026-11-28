@@ -1,0 +1,40 @@
+{
+  "protocolVersion": "2025-03-26",
+  "serverInfo": {
+    "name": "aristotele-studio",
+    "version": "0.7.0",
+    "homepage": "https://aristotele.vaked.dev"
+  },
+  "capabilities": {
+    "tools": {
+      "listChanged": false
+    },
+    "resources": {
+      "subscribe": false,
+      "listChanged": false
+    }
+  },
+  "transports": {
+    "local_stdio": "aristotele mcp",
+    "local_http": "http://127.0.0.1:1337/mcp",
+    "browser_webmcp": "window.AristoteleWebMCP"
+  },
+  "tools": [
+    {
+      "name": "local_hardware_probe",
+      "description": "Inspect OS/arch, CPU/GPU capabilities, Chrome Gemini Nano availability, and active hybrid route."
+    },
+    {
+      "name": "maple_20b_a1b_probe",
+      "description": "Run or summarize Maple 20B-A1B Ternary MoE (256E/8A, TQ1_0/TQ2_0 vs pack5) benchmark."
+    },
+    {
+      "name": "memory_palace_search",
+      "description": "Search local MemPalace wings, drawers, and temporal knowledge graph triples."
+    },
+    {
+      "name": "session_export_markdown",
+      "description": "Export active chat conversation transcript metadata."
+    }
+  ]
+}

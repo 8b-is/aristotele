@@ -1,7 +1,7 @@
 //! OS-agnostic HTTP/1.1 daemon exposing OpenAI (`/v1/chat/completions`, `/v1/models`),
 //! MCP (`/mcp`), `SPHIST/1` (`/v1/sphist`), and Engram (`/v1/engram`) routes.
 
-use crate::ecosystem::probe_ecosystem;
+use crate::ecosystem::{BUILTIN_SKILLS, HF_MODEL_CATALOG, probe_ecosystem};
 use crate::http::{HttpRequest, HttpResponse, format_openai_sse_chunks, read_http_request};
 use crate::json::JsonValue;
 use crate::mcp::handle_mcp_request;
@@ -9,13 +9,24 @@ use crate::memory::{ConnectorConfig, FirebaseHybridConfig};
 use crate::runtime::{AristoteleRuntime, SettingsUpdate, epoch_secs, hex_encode};
 use crate::tools::BUILTIN_TOOLS;
 use crate::webapp::WEBAPP_HTML;
+use aristotele_engine::{KolibryEngine, MapleArchConfig};
 use aristotele_spherepop::CapabilityRung;
 use std::io;
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
+
+const MAX_CONCURRENT_HTTP: usize = 64;
+
+struct ActiveConnGuard(Arc<AtomicUsize>);
+
+impl Drop for ActiveConnGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
 
 /// Handle to a background HTTP server started with [`spawn_http_server`].
 pub struct ServerHandle {
@@ -71,14 +82,24 @@ pub fn serve_http(runtime: Arc<AristoteleRuntime>, bind_addr: &str) -> io::Resul
 }
 
 fn accept_loop(listener: TcpListener, runtime: Arc<AristoteleRuntime>, stop: &AtomicBool) {
+    let active = Arc::new(AtomicUsize::new(0));
     while !stop.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((mut stream, _)) => {
                 if stop.load(Ordering::SeqCst) {
                     break;
                 }
+                if active.load(Ordering::Acquire) >= MAX_CONCURRENT_HTTP {
+                    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+                    let _ = error_json(503, "server busy (connection cap reached)")
+                        .write_to_stream(&mut stream);
+                    continue;
+                }
+                active.fetch_add(1, Ordering::AcqRel);
+                let active_ctr = Arc::clone(&active);
                 let rt = Arc::clone(&runtime);
                 thread::spawn(move || {
+                    let _guard = ActiveConnGuard(active_ctr);
                     let _ = stream.set_nodelay(true);
                     let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
                     let _ = stream.set_write_timeout(Some(Duration::from_secs(15)));
@@ -93,14 +114,131 @@ fn accept_loop(listener: TcpListener, runtime: Arc<AristoteleRuntime>, stop: &At
     }
 }
 
+fn is_loopback_host(host_hdr: &str) -> bool {
+    let trimmed = host_hdr.trim();
+    if trimmed.is_empty() || trimmed.contains('@') || trimmed.contains('/') {
+        return false;
+    }
+    let host_only = if trimmed.starts_with('[') {
+        match trimmed.split_once(']') {
+            Some((ipv6, port_part)) => {
+                if !port_part.is_empty()
+                    && !port_part
+                        .strip_prefix(':')
+                        .is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+                {
+                    return false;
+                }
+                ipv6.trim_start_matches('[')
+            }
+            None => return false,
+        }
+    } else if let Some((h, p)) = trimmed.rsplit_once(':') {
+        if !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) {
+            h
+        } else {
+            trimmed
+        }
+    } else {
+        trimmed
+    };
+    matches!(
+        host_only.to_ascii_lowercase().as_str(),
+        "127.0.0.1" | "localhost" | "::1" | "0.0.0.0"
+    )
+}
+
+fn is_loopback_origin(origin: &str) -> bool {
+    let trimmed = origin.trim();
+    let Some(rest) = trimmed.strip_prefix("http://") else {
+        return false;
+    };
+    if rest.contains('/') || rest.contains('@') || rest.contains('?') || rest.contains('#') {
+        return false;
+    }
+    is_loopback_host(rest)
+}
+
+fn ct_eq_str(a: &str, b: &str) -> bool {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    if ab.len() != bb.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in ab.iter().zip(bb.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn is_csrf_protected_path(path: &str) -> bool {
+    path == "/mcp"
+        || path == "/v1/settings"
+        || path == "/v1/firebase"
+        || path == "/v1/memory"
+        || path == "/v1/engram"
+        || path == "/v1/maple/bench"
+        || path.starts_with("/v1/providers/")
+        || path.starts_with("/v1/connectors")
+        || path.starts_with("/v1/tools/")
+        || path.starts_with("/v1/memory/")
+        || path.starts_with("/v1/palace")
+        || path.starts_with("/v1/honcho")
+        || path.starts_with("/v1/engram/")
+        || path.starts_with("/v1/sessions")
+}
+
 /// Dispatch an HTTP request cleanly without network sockets (shared by TCP loop & tests).
 pub fn route_request(runtime: &AristoteleRuntime, req: &HttpRequest) -> HttpResponse {
+    if let Some(host) = req.header("Host")
+        && !is_loopback_host(host)
+    {
+        return error_json(403, "forbidden Host header (loopback binding required)");
+    }
+    if let Some(sfs) = req.header("Sec-Fetch-Site")
+        && sfs.eq_ignore_ascii_case("cross-site")
+    {
+        return error_json(403, "forbidden cross-site browser request");
+    }
+    let validated_origin = match req.header("Origin") {
+        Some(orig) => {
+            if !is_loopback_origin(orig) {
+                return error_json(403, "forbidden Origin header (loopback origins only)");
+            }
+            Some(orig.trim().to_string())
+        }
+        None => None,
+    };
+
+    let finalize = |resp: HttpResponse| -> HttpResponse {
+        match &validated_origin {
+            Some(orig) => resp.with_cors_origin(orig),
+            None => resp,
+        }
+    };
+
     if req.method.eq_ignore_ascii_case("OPTIONS") {
-        return HttpResponse::empty(204);
+        return finalize(HttpResponse::empty(204));
     }
 
-    match (req.method.as_str(), req.path.as_str()) {
-        ("GET", "/") | ("GET", "/app") => HttpResponse::html(200, WEBAPP_HTML),
+    let is_browser = req.header("Origin").is_some() || req.header("Sec-Fetch-Mode").is_some();
+    if req.method.eq_ignore_ascii_case("POST")
+        && is_browser
+        && is_csrf_protected_path(&req.path)
+    {
+        let provided = req.header("X-Aristotele-Token").unwrap_or("");
+        let expected = runtime.csrf_token();
+        if provided.is_empty() || !ct_eq_str(provided, &expected) {
+            return finalize(error_json(403, "missing or invalid X-Aristotele-Token"));
+        }
+    }
+
+    let resp = match (req.method.as_str(), req.path.as_str()) {
+        ("GET", "/") | ("GET", "/app") => {
+            let page = WEBAPP_HTML.replacen("__ARISTOTELE_CSRF_TOKEN__", &runtime.csrf_token(), 1);
+            HttpResponse::html(200, &page)
+        }
         ("GET", "/health") => {
             let hw = AristoteleRuntime::hardware_profile();
             let sum = runtime.sphist_summary();
@@ -157,11 +295,14 @@ pub fn route_request(runtime: &AristoteleRuntime, req: &HttpRequest) -> HttpResp
         ("POST", "/v1/messages") => handle_anthropic_messages(runtime, &req.body),
         ("POST", "/mcp") => handle_http_mcp(runtime, &req.body),
         ("GET", "/.well-known/agent.json") => handle_a2a_agent_card(runtime),
+        ("GET", "/.well-known/mcp.json") => handle_well_known_mcp(),
         ("POST", "/a2a") => handle_a2a_task(runtime, &req.body),
         ("POST", "/v1/webhook") => handle_webhook(runtime, &req.body),
         ("GET", "/v1/providers") => HttpResponse::json(200, &runtime.list_providers_json()),
         ("POST", "/v1/providers/key") => handle_provider_key_post(runtime, &req.body),
         ("POST", "/v1/providers/auto-detect") => handle_provider_autodetect(runtime, &req.body),
+        ("GET", "/v1/models/catalog") => handle_models_catalog(),
+        ("GET", "/v1/skills") => handle_skills_list(runtime),
         ("GET", "/v1/ecosystem") => handle_ecosystem_list(),
         ("GET", "/v1/settings") => HttpResponse::json(200, &runtime.settings_snapshot()),
         ("POST", "/v1/settings") => handle_settings_post(runtime, &req.body),
@@ -235,8 +376,124 @@ pub fn route_request(runtime: &AristoteleRuntime, req: &HttpRequest) -> HttpResp
         ),
         ("POST", "/v1/engram") => handle_engram_promote(runtime, &req.body),
         ("POST", "/v1/engram/delete") => handle_engram_delete(runtime, &req.body),
+        ("POST", "/v1/maple/bench") => handle_maple_bench(),
         _ => error_json(404, "unknown endpoint"),
+    };
+    finalize(resp)
+}
+
+fn handle_maple_bench() -> HttpResponse {
+    let cfg = MapleArchConfig::maple_20b_a1b();
+    match KolibryEngine::eval_maple_moe_probe(1024, 512, 0x27000) {
+        Ok(res) => HttpResponse::json(
+            200,
+            &JsonValue::obj(vec![
+                ("ok", JsonValue::Bool(true)),
+                ("arch", JsonValue::Str(cfg.arch.to_string())),
+                ("model_id", JsonValue::Str(cfg.model_id.to_string())),
+                ("n_layers", JsonValue::Int(cfg.n_layers as i64)),
+                ("swa_layers", JsonValue::Int(res.swa_layers as i64)),
+                ("global_layers", JsonValue::Int(res.global_layers as i64)),
+                ("swa_window", JsonValue::Int(cfg.swa_window as i64)),
+                ("total_experts", JsonValue::Int(res.total_experts as i64)),
+                ("active_experts", JsonValue::Int(res.active_experts as i64)),
+                ("sparsity_pct", JsonValue::Float(res.sparsity_pct as f64)),
+                ("tq1_0_bytes", JsonValue::Int(res.tq1_0_bytes as i64)),
+                ("tq2_0_bytes", JsonValue::Int(res.tq2_0_bytes as i64)),
+                ("pack5_bytes", JsonValue::Int(res.pack5_bytes as i64)),
+                ("fp16_bytes", JsonValue::Int(res.fp16_bytes as i64)),
+                ("cpu_pack5_us", JsonValue::Float(res.cpu_pack5_us)),
+                ("cpu_2bit_us", JsonValue::Float(res.cpu_2bit_us)),
+                ("parity_max_err", JsonValue::Float(res.parity_max_err as f64)),
+                ("top1_prob", JsonValue::Float(res.top1_prob as f64)),
+                ("moe_checksum", JsonValue::Float(res.moe_checksum as f64)),
+            ]),
+        ),
+        Err(e) => error_json(500, &e),
     }
+}
+
+fn handle_models_catalog() -> HttpResponse {
+    let models: Vec<JsonValue> = HF_MODEL_CATALOG
+        .iter()
+        .map(|m| {
+            JsonValue::obj(vec![
+                ("id", JsonValue::Str(m.id.to_string())),
+                ("author", JsonValue::Str(m.author.to_string())),
+                ("kind", JsonValue::Str(m.kind.to_string())),
+                ("format", JsonValue::Str(m.format.to_string())),
+                ("tags", JsonValue::Str(m.tags.to_string())),
+                ("role", JsonValue::Str(m.role.to_string())),
+                ("hf_url", JsonValue::Str(m.hf_url.to_string())),
+                ("run_cmd", JsonValue::Str(m.run_cmd.to_string())),
+            ])
+        })
+        .collect();
+    HttpResponse::json(200, &JsonValue::obj(vec![("models", JsonValue::Arr(models))]))
+}
+
+fn handle_skills_list(runtime: &AristoteleRuntime) -> HttpResponse {
+    let builtin: Vec<JsonValue> = BUILTIN_SKILLS
+        .iter()
+        .map(|s| {
+            JsonValue::obj(vec![
+                ("id", JsonValue::Str(s.id.to_string())),
+                ("name", JsonValue::Str(s.name.to_string())),
+                ("category", JsonValue::Str(s.category.to_string())),
+                ("summary", JsonValue::Str(s.summary.to_string())),
+                ("prompt_template", JsonValue::Str(s.prompt_template.to_string())),
+            ])
+        })
+        .collect();
+    let custom: Vec<JsonValue> = runtime
+        .list_skills()
+        .into_iter()
+        .map(JsonValue::Str)
+        .collect();
+    HttpResponse::json(
+        200,
+        &JsonValue::obj(vec![
+            ("builtin", JsonValue::Arr(builtin)),
+            ("custom", JsonValue::Arr(custom)),
+        ]),
+    )
+}
+
+fn handle_well_known_mcp() -> HttpResponse {
+    let tools: Vec<JsonValue> = BUILTIN_TOOLS
+        .iter()
+        .map(|t| {
+            JsonValue::obj(vec![
+                ("name", JsonValue::Str(t.name.to_string())),
+                ("description", JsonValue::Str(t.description.to_string())),
+                (
+                    "required_rung",
+                    JsonValue::Str(t.required_rung.as_str().to_string()),
+                ),
+            ])
+        })
+        .collect();
+    let skills: Vec<JsonValue> = BUILTIN_SKILLS
+        .iter()
+        .map(|s| JsonValue::Str(s.id.to_string()))
+        .collect();
+    HttpResponse::json(
+        200,
+        &JsonValue::obj(vec![
+            ("mcp_version", JsonValue::Str("2024-11-05".to_string())),
+            ("name", JsonValue::Str("Aristotele Sovereign WebMCP".to_string())),
+            ("version", JsonValue::Str(env!("CARGO_PKG_VERSION").to_string())),
+            ("endpoint", JsonValue::Str("/mcp".to_string())),
+            ("capabilities", JsonValue::Arr(vec![
+                JsonValue::Str("tools".to_string()),
+                JsonValue::Str("resources".to_string()),
+                JsonValue::Str("webmcp".to_string()),
+                JsonValue::Str("skills".to_string()),
+            ])),
+            ("tools", JsonValue::Arr(tools)),
+            ("skills", JsonValue::Arr(skills)),
+        ]),
+    )
 }
 
 fn handle_openai_chat(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
@@ -326,6 +583,7 @@ fn handle_openai_chat(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse 
     }
 }
 
+
 fn extract_prompt_from_messages(parsed: &JsonValue) -> Option<String> {
     if let Some(messages) = parsed.get("messages").and_then(|m| m.as_array()) {
         // Pick the last user message if present, else concatenate contents.
@@ -397,6 +655,7 @@ fn handle_engram_promote(runtime: &AristoteleRuntime, body: &[u8]) -> HttpRespon
     }
 }
 
+
 fn error_json(status: u16, msg: &str) -> HttpResponse {
     HttpResponse::json(
         status,
@@ -460,6 +719,7 @@ fn handle_anthropic_messages(runtime: &AristoteleRuntime, body: &[u8]) -> HttpRe
         Err(e) => error_json(500, &e),
     }
 }
+
 
 fn handle_a2a_agent_card(runtime: &AristoteleRuntime) -> HttpResponse {
     let hw = AristoteleRuntime::hardware_profile();
@@ -561,6 +821,7 @@ fn handle_a2a_task(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
     }
 }
 
+
 fn handle_webhook(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
     let raw = match std::str::from_utf8(body) {
         Ok(s) => s,
@@ -601,6 +862,7 @@ fn handle_webhook(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
         Err(e) => error_json(500, &e),
     }
 }
+
 
 fn handle_ecosystem_list() -> HttpResponse {
     let items: Vec<JsonValue> = probe_ecosystem()
@@ -1946,5 +2208,169 @@ mod tests {
         assert_eq!(rt.engram_count(), 0);
 
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn security_guards_host_origin_csrf_and_maple_bench_roundtrip() {
+        let rt = AristoteleRuntime::open(RuntimeConfig::for_workspace(
+            std::env::current_dir().unwrap(),
+            CapabilityRung::Rung1WorkspaceRead,
+        ))
+        .unwrap();
+
+        // 1. DNS rebinding host rejection
+        let bad_host = route_request(
+            &rt,
+            &HttpRequest {
+                method: "GET".to_string(),
+                path: "/v1/settings".to_string(),
+                query: String::new(),
+                headers: vec![("Host".to_string(), "evil.attacker.com:1337".to_string())],
+                body: Vec::new(),
+            },
+        );
+        assert_eq!(bad_host.status, 403);
+
+        // 2. Cross-site Fetch metadata & non-loopback Origin rejection
+        let bad_origin = route_request(
+            &rt,
+            &HttpRequest {
+                method: "POST".to_string(),
+                path: "/v1/settings".to_string(),
+                query: String::new(),
+                headers: vec![
+                    ("Host".to_string(), "127.0.0.1:1337".to_string()),
+                    ("Origin".to_string(), "https://evil.com".to_string()),
+                ],
+                body: br#"{"theme":"nordic-frost"}"#.to_vec(),
+            },
+        );
+        assert_eq!(bad_origin.status, 403);
+
+        let cross_site = route_request(
+            &rt,
+            &HttpRequest {
+                method: "GET".to_string(),
+                path: "/health".to_string(),
+                query: String::new(),
+                headers: vec![
+                    ("Host".to_string(), "127.0.0.1:1337".to_string()),
+                    ("Sec-Fetch-Site".to_string(), "cross-site".to_string()),
+                ],
+                body: Vec::new(),
+            },
+        );
+        assert_eq!(cross_site.status, 403);
+
+        // 3. Browser POST without CSRF token rejected, with token succeeds & sets validated CORS origin
+        let no_csrf = route_request(
+            &rt,
+            &HttpRequest {
+                method: "POST".to_string(),
+                path: "/v1/settings".to_string(),
+                query: String::new(),
+                headers: vec![
+                    ("Host".to_string(), "localhost:1337".to_string()),
+                    ("Origin".to_string(), "http://localhost:1337".to_string()),
+                ],
+                body: br#"{"theme":"nordic-frost"}"#.to_vec(),
+            },
+        );
+        assert_eq!(no_csrf.status, 403);
+
+        let token = rt.csrf_token();
+        assert_eq!(token.len(), 64);
+        let page = route_request(
+            &rt,
+            &HttpRequest {
+                method: "GET".to_string(),
+                path: "/".to_string(),
+                query: String::new(),
+                headers: vec![("Host".to_string(), "127.0.0.1:1337".to_string())],
+                body: Vec::new(),
+            },
+        );
+        assert_eq!(page.status, 200);
+        assert!(String::from_utf8_lossy(&page.body).contains(&token));
+
+        let with_csrf = route_request(
+            &rt,
+            &HttpRequest {
+                method: "POST".to_string(),
+                path: "/v1/settings".to_string(),
+                query: String::new(),
+                headers: vec![
+                    ("Host".to_string(), "localhost:1337".to_string()),
+                    ("Origin".to_string(), "http://localhost:1337".to_string()),
+                    ("X-Aristotele-Token".to_string(), token),
+                ],
+                body: br#"{"theme":"nordic-frost"}"#.to_vec(),
+            },
+        );
+        assert_eq!(with_csrf.status, 200);
+        assert_eq!(with_csrf.cors_origin.as_deref(), Some("http://localhost:1337"));
+
+        // 4. Maple 20B-A1B MoE benchmark route
+        let maple = route_request(
+            &rt,
+            &HttpRequest {
+                method: "POST".to_string(),
+                path: "/v1/maple/bench".to_string(),
+                query: String::new(),
+                headers: vec![("Host".to_string(), "127.0.0.1:1337".to_string())],
+                body: Vec::new(),
+            },
+        );
+        assert_eq!(maple.status, 200);
+        let mjson = JsonValue::parse(&String::from_utf8_lossy(&maple.body)).unwrap();
+        assert_eq!(mjson.get("arch").and_then(|v| v.as_str()), Some("maple"));
+        assert_eq!(mjson.get("total_experts").and_then(|v| v.as_i64()), Some(256));
+        assert_eq!(mjson.get("active_experts").and_then(|v| v.as_i64()), Some(8));
+        assert_eq!(mjson.get("swa_layers").and_then(|v| v.as_i64()), Some(18));
+        assert_eq!(mjson.get("parity_max_err").and_then(|v| v.as_i64()), Some(0));
+
+        // 5. HF Catalog, Built-In Skills & /.well-known/mcp.json discovery routes
+        let cat = route_request(
+            &rt,
+            &HttpRequest {
+                method: "GET".to_string(),
+                path: "/v1/models/catalog".to_string(),
+                query: String::new(),
+                headers: vec![("Host".to_string(), "127.0.0.1:1337".to_string())],
+                body: Vec::new(),
+            },
+        );
+        assert_eq!(cat.status, 200);
+        let cat_txt = String::from_utf8_lossy(&cat.body);
+        assert!(cat_txt.contains("eightb/nostd-rust-coder-ternary-engram-v1"));
+        assert!(cat_txt.contains("PeetPedro/Qwen3.8-27B-ColdFusion-Heretic-ManusDistill-v1"));
+
+        let sk = route_request(
+            &rt,
+            &HttpRequest {
+                method: "GET".to_string(),
+                path: "/v1/skills".to_string(),
+                query: String::new(),
+                headers: vec![("Host".to_string(), "127.0.0.1:1337".to_string())],
+                body: Vec::new(),
+            },
+        );
+        assert_eq!(sk.status, 200);
+        assert!(String::from_utf8_lossy(&sk.body).contains("hybrid-ai-architect"));
+
+        let mcp_wk = route_request(
+            &rt,
+            &HttpRequest {
+                method: "GET".to_string(),
+                path: "/.well-known/mcp.json".to_string(),
+                query: String::new(),
+                headers: vec![("Host".to_string(), "127.0.0.1:1337".to_string())],
+                body: Vec::new(),
+            },
+        );
+        assert_eq!(mcp_wk.status, 200);
+        let mcp_txt = String::from_utf8_lossy(&mcp_wk.body);
+        assert!(mcp_txt.contains("maple_moe_eval"));
+        assert!(mcp_txt.contains("webmcp"));
     }
 }

@@ -1,7 +1,10 @@
 //! `aristotele-engine`: OS-agnostic bridge into `kolibry` bare-metal ASM, Metal/PM4 GPU,
 //! zero-copy GGUF/Safetensors inspection, and `omnispherepop` `pack5` evaluation.
 
+pub mod maple;
 pub mod portable_io;
+
+pub use maple::{MapleArchConfig, MapleMoeBenchResult};
 
 use kolibry_asm::{active_isa_name, pack5_ternary_gemv, ternary_2bit_gemv};
 use kolibry_core::{
@@ -13,6 +16,7 @@ use kolibry_gguf::{
 use kolibry_gpu::active_gpu_backend;
 use portable_io::PortableFileReader;
 use std::path::Path;
+use std::sync::OnceLock;
 use std::time::Instant;
 
 /// OS and hardware accelerator telemetry discovered at runtime.
@@ -35,6 +39,9 @@ pub struct ModelInspection {
     pub metadata_kv_count: usize,
     pub file_bytes: u64,
     pub total_tensor_bytes: u64,
+    pub tq1_0_tensors: usize,
+    pub tq2_0_tensors: usize,
+    pub is_maple_moe: bool,
     pub sample_tensors: Vec<String>,
 }
 
@@ -54,25 +61,31 @@ pub struct ComputeBenchResult {
 /// Stateless facade over `kolibry-*` inference and container inspection primitives.
 pub struct KolibryEngine;
 
+static HW_PROFILE_CACHE: OnceLock<HardwareProfile> = OnceLock::new();
+
 impl KolibryEngine {
     pub fn hardware_profile() -> HardwareProfile {
-        let cpu_threads = std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(1);
-        let gpu_backend = active_gpu_backend();
-        #[cfg(target_os = "macos")]
-        let metal_active = kolibry_gpu::metal::MetalContext::new().is_ok();
-        #[cfg(not(target_os = "macos"))]
-        let metal_active = false;
+        HW_PROFILE_CACHE
+            .get_or_init(|| {
+                let cpu_threads = std::thread::available_parallelism()
+                    .map(|n| n.get())
+                    .unwrap_or(1);
+                let gpu_backend = active_gpu_backend();
+                #[cfg(target_os = "macos")]
+                let metal_active = kolibry_gpu::metal::MetalContext::new().is_ok();
+                #[cfg(not(target_os = "macos"))]
+                let metal_active = false;
 
-        HardwareProfile {
-            os: std::env::consts::OS,
-            arch: std::env::consts::ARCH,
-            cpu_isa: active_isa_name(),
-            gpu_backend,
-            metal_active,
-            cpu_threads,
-        }
+                HardwareProfile {
+                    os: std::env::consts::OS,
+                    arch: std::env::consts::ARCH,
+                    cpu_isa: active_isa_name(),
+                    gpu_backend,
+                    metal_active,
+                    cpu_threads,
+                }
+            })
+            .clone()
     }
 
     /// Inspect a `GGUF` or `Safetensors` model container without loading weights into RAM.
@@ -104,6 +117,9 @@ impl KolibryEngine {
             } else {
                 "unknown".to_string()
             };
+            let (tq1_0_tensors, tq2_0_tensors) = maple::scan_gguf_tq_counts(&reader);
+            let is_maple_moe = arch.eq_ignore_ascii_case("maple")
+                || ((tq1_0_tensors > 0 || tq2_0_tensors > 0) && sum.expert_count >= 128);
 
             return Ok(ModelInspection {
                 format: "GGUF",
@@ -112,6 +128,9 @@ impl KolibryEngine {
                 metadata_kv_count: sum.kv_count as usize,
                 file_bytes,
                 total_tensor_bytes: sum.total_tensor_bytes,
+                tq1_0_tensors,
+                tq2_0_tensors,
+                is_maple_moe,
                 sample_tensors,
             });
         }
@@ -153,8 +172,20 @@ impl KolibryEngine {
             metadata_kv_count: 1,
             file_bytes,
             total_tensor_bytes: sum.total_tensor_bytes,
+            tq1_0_tensors: 0,
+            tq2_0_tensors: 0,
+            is_maple_moe: false,
             sample_tensors,
         })
+    }
+
+    /// Execute Maple 20B-A1B top-8/256 sparse ternary MoE benchmark with `TQ1_0`/`TQ2_0` parity.
+    pub fn eval_maple_moe_probe(
+        hidden_dim: usize,
+        expert_ffn: usize,
+        seed: u64,
+    ) -> Result<MapleMoeBenchResult, String> {
+        maple::eval_maple_moe_probe(hidden_dim, expert_ffn, seed)
     }
 
     /// Execute deterministic MLX-QUANT 2-bit + `omnispherepop` `pack5` ternary compute probe,

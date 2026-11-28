@@ -40,6 +40,8 @@ export function createAristoteleHybridModel({
   mode = "prefer_on_device",
   cloudModel = DEFAULT_CLOUD_MODEL,
   systemInstruction = "",
+  googleSearchGrounding = false,
+  functionDeclarations = [],
   appCheckSiteKey = "",
   appCheckDebug = false,
 }) {
@@ -56,7 +58,7 @@ export function createAristoteleHybridModel({
   }
 
   const aiBackend =
-    backend === "vertex_ai"
+    backend === "agent_platform" || backend === "vertex_ai"
       ? new AgentPlatformBackend()
       : new GoogleAIBackend();
 
@@ -64,16 +66,24 @@ export function createAristoteleHybridModel({
   const inferenceMode =
     ROUTE_MODES[mode] ?? InferenceMode.PREFER_ON_DEVICE;
 
+  const tools = [];
+  if (googleSearchGrounding) {
+    tools.push({ googleSearch: {} });
+  } else if (Array.isArray(functionDeclarations) && functionDeclarations.length > 0) {
+    tools.push({ functionDeclarations });
+  }
+
   return getGenerativeModel(ai, {
     mode: inferenceMode,
     inCloudParams: {
       model: cloudModel || DEFAULT_CLOUD_MODEL,
       ...(systemInstruction ? { systemInstruction } : {}),
+      ...(tools.length > 0 ? { tools } : {}),
     },
     onDeviceParams: {
       createOptions: {
         ...(systemInstruction ? { systemPrompt: systemInstruction } : {}),
-        expectedInputs: [{ type: "text" }, { type: "image" }],
+        expectedInputs: [{ type: "text" }, { type: "image" }, { type: "audio" }],
         expectedOutputs: [{ type: "text" }],
       },
     },
@@ -81,19 +91,20 @@ export function createAristoteleHybridModel({
 }
 
 /**
- * Build multimodal Firebase AI request parts from prompt text and optional base64 images.
+ * Build multimodal Firebase AI request parts from prompt text and optional base64 media
+ * (images, PDFs, audio, or video via `{ inlineData: { data, mimeType } }`).
  */
-export function buildHybridParts(prompt, images = []) {
+export function buildHybridParts(prompt, media = []) {
   const parts = [];
   if (prompt) {
     parts.push(prompt);
   }
-  for (const img of images) {
-    if (img && img.data && img.mimeType) {
+  for (const item of media) {
+    if (item && item.data && item.mimeType) {
       parts.push({
         inlineData: {
-          data: img.data,
-          mimeType: img.mimeType,
+          data: item.data,
+          mimeType: item.mimeType,
         },
       });
     }

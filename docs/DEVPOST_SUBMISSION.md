@@ -1,13 +1,13 @@
 # Devpost Submission Kit — #BuildHybridAI 2026
 
-> Ready-to-paste Devpost copy, architecture overview, judging-criteria alignment, and 2-minute demo script for **Aristotele `v0.6.0` — Hybrid AI Studio**.
+> Ready-to-paste Devpost copy, architecture overview, judging-criteria alignment, and 2-minute demo script for **Aristotele `v0.7.0` — Hybrid AI Studio**.
 
 ---
 
 ## Project Details
 
 - **Project Name:** Aristotele Hybrid AI Studio
-- **Tagline (Short Description):** Sovereign personal AI studio unifying Firebase AI Logic hybrid Gemini Nano + Cloud routing with zero-dependency local Rust/Metal memory and audit proofs.
+- **Tagline (Short Description):** Sovereign personal AI studio unifying Firebase AI Logic hybrid Gemini Nano + Cloud routing with Maple 20B-A1B ternary MoE, `SEC-01`–`SEC-07` hardening, and zero-dep Rust memory.
 - **Hackathon:** `#BuildHybridAI` 2026 (Google / Firebase AI Logic)
 - **Live Hosted Studio Demo:** <https://8b-is.github.io/aristotele/studio.html>
 - **Project Website & Installers:** <https://8b-is.github.io/aristotele/>
@@ -22,25 +22,28 @@ AI assistants today force an uncomfortable trade-off:
 1. **Cloud-only apps** leak private personal notes, local files, and everyday prompts to remote servers and fail whenever Wi-Fi drops.
 2. **Local-only tools** require terminal wizardry, struggle on complex multimodal reasoning, and rarely ship a warm UI anyone outside systems engineering wants to use.
 
-We built **Aristotele `v0.6.0`** to erase that boundary: **on-device first when private or offline, seamless cloud Gemini escalation when complexity or scale demands it — inside one calm, multi-session studio with unified long-term memory.**
+We built **Aristotele `v0.7.0`** to erase that boundary: **on-device first when private or offline, seamless cloud Gemini escalation when complexity or scale demands it — inside one calm, security-hardened multi-session studio with unified long-term memory and local Maple 20B-A1B ternary MoE support.**
 
 ---
 
 ## What It Does
 
-**Aristotele** combines the official **Firebase AI Logic Hybrid Inference Web SDK (`firebase@13.4.0`)** with a **`0`-dependency, `0 unsafe` Rust 2024 sovereign runtime** (`1.2 MiB` binary):
+**Aristotele** combines the official **Firebase AI Logic Hybrid Inference Web SDK (`firebase@13.4.0`)** with a **`0`-dependency, `0 unsafe` Rust 2024 sovereign runtime** (`1.34 MiB` macOS arm64 / `1.38 MiB` Linux musl binary):
 
 - **4-Tier Hybrid Inference Pipeline:**
   1. **Instant `EngramTable` (`O(1)`):** Pinned repeatable Q&A resolves locally in sub-microsecond time without waking any model (with 1-click **Pin / Unpin** right in the UI).
   2. **In-Browser On-Device (`InferenceMode.PREFER_ON_DEVICE` / `ONLY_ON_DEVICE`):** Runs Chrome's built-in **Gemini Nano** locally via `getGenerativeModel(ai, { mode, inCloudParams: { model: "gemini-2.5-flash" }, onDeviceParams })`, preserving data privacy and working offline.
   3. **Seamless Cloud Escalation (`GoogleAIBackend` & `AgentPlatformBackend`):** Automatically falls back or escalates on-demand (`PREFER_IN_CLOUD`, or overflow from `PREFER_ON_DEVICE`) to **Gemini 2.5 Flash / Pro** with live token streaming (`generateContentStream`) and transparent **`On-Device Gemini Nano` vs `Cloud Gemini`** attribution (`response.inferenceSource`).
-  4. **Local Sovereign Daemon (`aristotele app`):** Upgrades the exact same Studio with local Ollama/LM Studio auto-detect, `kolibry` NEON/Metal inference, `22` capability-gated MCP tools, and persistent cryptographic `SPHIST/1` logs (`0x62` BLAKE3 seals).
+  4. **Local Sovereign Daemon (`aristotele app`):** Upgrades the exact same Studio with **Maple 20B-A1B Ternary MoE** (`llama.cpp#27000`, `TQ1_0`/`TQ2_0`/`pack5`), Ollama/LM Studio auto-detect, `kolibry` NEON/Metal inference, `23` capability-gated MCP tools, `SEC-01`–`SEC-07` security hardening, and persistent cryptographic `SPHIST/1` logs (`0x62` BLAKE3 seals).
 - **Unified Persistent Memory Grounded Into Hybrid Prompts (`MemPalace` + `Honcho`):**
   - **MemPalace:** Organizes memories into **Wings**, **Rooms**, searchable **Drawers**, a **Temporal Knowledge Graph**, and **Tunnels**.
   - **Honcho:** Builds a living user profile & tone model via natural auto-learning (`"My name is..."`, `"I prefer..."`, `"Remember that..."`).
   - Before calling Firebase AI Logic, the Studio queries `/v1/memory/context` (or standalone `localStorage` memory) and injects only relevant grounded personal context into `systemInstruction`.
-- **Multimodal Image + Text Input:**
-  - Attach images directly in chat (`{ inlineData: { data, mimeType } }`) for visual QA, diagram reading, and multimodal Firebase hybrid turns.
+- **Multimodal + Grounding + WebMCP:**
+  - Attach **Images, PDFs, Audio, or Video** directly in chat (`{ inlineData: { data, mimeType } }`) for multimodal Firebase hybrid turns.
+  - Optional **Google Search Grounding** (`{ googleSearch: {} }`) with live source citations, plus **WebMCP (`window.AristoteleWebMCP` / `navigator.modelContext`)** function calling and **6 one-click Skills** (`GET /v1/skills`).
+- **LAN / Offline & Sovereign `8b-is` + Hugging Face Integration:**
+  - Connects air-gapped `--local-only` mode, `llama.cpp` Maple 20B-A1B, Ollama, vLLM, `8b-is/MLX-QUANT`, `8b-is/omnispherepop`, and 13 live-verified `eightb` / `PeetPedro` / `deepgrove` Hugging Face models (`GET /v1/models/catalog`), plus complete website discovery at [`aristotele.vaked.dev`](https://aristotele.vaked.dev) (`llms.txt`, `.well-known/mcp.json`, `.well-known/agent.json`).
 - **Enterprise-Ready App Check Support:**
   - Built-in optional Firebase App Check (`initializeAppCheck` + `ReCaptchaEnterpriseProvider`) and localhost debug token support (`self.FIREBASE_APPCHECK_DEBUG_TOKEN = true`).
 
@@ -58,7 +61,7 @@ flowchart LR
     NANO -- Available --> TAG1[Badge: ON_DEVICE]
     NANO -- Fallback when PREFER_ON_DEVICE --> CLOUD[Firebase AI Logic Cloud: Gemini 2.5 Flash/Pro]
     R -- PREFER_IN_CLOUD --> CLOUD
-    R -- Local Sovereign --> RUST[aristotele Daemon: kolibry / Ollama / 23 Presets]
+    R -- Local Sovereign --> RUST[aristotele Daemon: kolibry / Ollama / 24 Presets]
     CLOUD --> TAG2[Badge: IN_CLOUD]
     TAG1 --> TEL[Live Privacy Meter + SPHIST/1 Audit Log]
     TAG2 --> TEL
@@ -71,9 +74,9 @@ flowchart LR
 
 ### 1. Technological Implementation
 - Uses official **`firebasejs/13.4.0`** (`initializeApp`, `getAI`, `getGenerativeModel`, `GoogleAIBackend`, `AgentPlatformBackend`, `InferenceMode`, `generateContentStream`, `inferenceSource`, `initializeAppCheck`, `ReCaptchaEnterpriseProvider`) in both the embedded Studio (`crates/aristotele-ayefire/src/webapp.rs`) and standalone [`firebase-app/src/hybrid-router.js`](../firebase-app/src/hybrid-router.js).
-- Supports **Multimodal `inlineData` image parts** alongside text prompts.
+- Supports **Multimodal `inlineData` parts (Image, PDF, Audio, Video)**, **Google Search Grounding**, and **WebMCP** tool calling alongside text prompts.
 - Powered by a **`0`-`crates.io`-dependency, `0 unsafe` Rust 2024 workspace** across `#![no_std]` bare-metal cores (`aristotele-spherepop`, `aristotele-beehive`, `aristotele-hiverl`) and native cross-platform daemon/CLI (`aristotele-engine`, `aristotele-ayefire`, `aristotele-cli`).
-- Exposes real HTTP observability (`GET/POST /v1/firebase`, `POST /v1/sessions/record`, `POST /v1/memory/context`, `POST /v1/engram/delete`) tracking `on_device_turns`, `cloud_turns`, `engram_turns`, `local_turns`, and live `privacy_pct`.
+- Exposes real HTTP observability (`GET/POST /v1/firebase`, `GET /v1/models/catalog`, `GET /v1/skills`, `GET /.well-known/mcp.json`, `POST /v1/maple/bench`, `POST /v1/sessions/record`, `POST /v1/memory/context`, `POST /v1/engram/delete`) tracking `on_device_turns`, `cloud_turns`, `engram_turns`, `local_turns`, and live `privacy_pct`.
 
 ### 2. Design
 - Built to pass the non-technical barrier: crisp inline **SVG iconography**, **6 curated color themes** (`Midnight Honey`, `Daylight Paper`, `Nordic Frost`, `Matcha Sage`, `Sunset Ember`, `High Contrast`), Hermes-style searchable/pinnable multi-session chat, and **Dev Mode hidden by default**.
@@ -107,7 +110,7 @@ flowchart LR
    - Say `"My name is Alex and I am building a robotics telemetry rig"` -> show automatic **Honcho** & **MemPalace** memory capture.
    - Open **Instant Answers** to demonstrate pinning and unpinning cached local responses (`<1 µs`).
 5. **1:45 – 2:00 | Sovereign Rust Core Close:**
-   - Briefly flash terminal running `aristotele verify` & `aristotele doctor`: `0` `crates.io` deps, `0 unsafe` in workspace crates, `1.2 MiB` stripped binary, Apache-2.0 open source.
+   - Briefly flash terminal running `aristotele verify` & `aristotele doctor`: `0` `crates.io` deps, `0 unsafe` in workspace crates, `1.34 MiB` macOS (`1.38 MiB` Linux musl) stripped binary, Apache-2.0 open source.
 
 ---
 

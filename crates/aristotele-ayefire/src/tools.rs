@@ -10,6 +10,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+const MAX_READ_FILE_BYTES: u64 = 4 * 1024 * 1024;
+
 #[derive(Copy, Clone, Debug)]
 pub struct ToolSpec {
     pub name: &'static str,
@@ -135,6 +137,12 @@ pub const BUILTIN_TOOLS: &[ToolSpec] = &[
         input_schema_json: r#"{"type":"object","properties":{"rows":{"type":"integer"},"cols":{"type":"integer"}}}"#,
     },
     ToolSpec {
+        name: "maple_moe_eval",
+        description: "Benchmark DeepGrove Maple 20B-A1B ternary MoE (top-8/256 experts, TQ1_0/TQ2_0/pack5 parity).",
+        required_rung: CapabilityRung::Rung2ToolExec,
+        input_schema_json: r#"{"type":"object","properties":{"hidden_dim":{"type":"integer"},"expert_ffn":{"type":"integer"}}}"#,
+    },
+    ToolSpec {
         name: "crabcc_query",
         description: "Query workspace code symbols via 8b-is/crabcc fast symbol index if installed.",
         required_rung: CapabilityRung::Rung2ToolExec,
@@ -232,6 +240,15 @@ impl ToolRuntime {
                     .and_then(|v| v.as_str())
                     .ok_or_else(|| "missing required string argument 'path'".to_string())?;
                 let target = resolve_jailed_path(&self.workspace_root, rel)?;
+                let meta = fs::metadata(&target)
+                    .map_err(|e| format!("failed inspecting {}: {e}", target.display()))?;
+                if meta.len() > MAX_READ_FILE_BYTES {
+                    return Err(format!(
+                        "file '{}' exceeds {} MiB read_file safety cap",
+                        target.display(),
+                        MAX_READ_FILE_BYTES / (1024 * 1024)
+                    ));
+                }
                 let start = args
                     .get("start_line")
                     .and_then(|v| v.as_u64())
@@ -288,9 +305,12 @@ impl ToolRuntime {
                 let target = resolve_jailed_path(&self.workspace_root, rel)?;
                 let insp = KolibryEngine::inspect_model_file(&target)?;
                 Ok(format!(
-                    "format={} arch={} tensors={} kv={} file_bytes={} total_tensor_bytes={} samples=[{}]",
+                    "format={} arch={} maple_moe={} tq1_0={} tq2_0={} tensors={} kv={} file_bytes={} total_tensor_bytes={} samples=[{}]",
                     insp.format,
                     insp.arch,
+                    insp.is_maple_moe,
+                    insp.tq1_0_tensors,
+                    insp.tq2_0_tensors,
                     insp.tensor_count,
                     insp.metadata_kv_count,
                     insp.file_bytes,
@@ -320,6 +340,34 @@ impl ToolRuntime {
                     res.gpu_pack5_us,
                     res.parity_max_err,
                     res.scalar_checksum
+                ))
+            }
+            "maple_moe_eval" => {
+                let hidden = args
+                    .get("hidden_dim")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(512)
+                    .clamp(64, 4096) as usize;
+                let ffn = args
+                    .get("expert_ffn")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(256)
+                    .clamp(64, 4096) as usize;
+                let res = KolibryEngine::eval_maple_moe_probe(hidden, ffn, 0x27000)?;
+                Ok(format!(
+                    "arch=maple experts={}/{} swa_global={}:{} sparsity={:.3}% tq1_0_bytes={} tq2_0_bytes={} pack5_bytes={} fp16_bytes={} cpu_pack5_us={:.2} cpu_2bit_us={:.2} parity_max_err={:.5}",
+                    res.active_experts,
+                    res.total_experts,
+                    res.swa_layers,
+                    res.global_layers,
+                    res.sparsity_pct,
+                    res.tq1_0_bytes,
+                    res.tq2_0_bytes,
+                    res.pack5_bytes,
+                    res.fp16_bytes,
+                    res.cpu_pack5_us,
+                    res.cpu_2bit_us,
+                    res.parity_max_err
                 ))
             }
             "memory_read" => {
@@ -408,11 +456,15 @@ impl ToolRuntime {
                     .get("query")
                     .and_then(|v| v.as_str())
                     .ok_or_else(|| "missing required string argument 'query'".to_string())?;
+                if query.contains('\0') || query.trim_start().starts_with('-') {
+                    return Err("crabcc_query rejected unsafe argument".to_string());
+                }
                 let crabcc = find_binary("crabcc").ok_or_else(|| {
                     "crabcc binary not found on PATH (install from https://github.com/8b-is/crabcc)"
                         .to_string()
                 })?;
                 let out = Command::new(crabcc)
+                    .arg("--")
                     .arg(query)
                     .current_dir(&self.workspace_root)
                     .output()
@@ -507,7 +559,14 @@ fn collect_tree(
         }
         let name = entry.file_name().to_string_lossy().into_owned();
         let path = entry.path();
-        let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
+        let ft = match entry.file_type() {
+            Ok(ft) => ft,
+            Err(_) => continue,
+        };
+        if ft.is_symlink() {
+            continue;
+        }
+        let is_dir = ft.is_dir();
         if is_dir && should_skip_dir(&name) {
             continue;
         }
@@ -547,6 +606,9 @@ fn search_dir(
             Ok(ft) => ft,
             Err(_) => continue,
         };
+        if ft.is_symlink() {
+            continue;
+        }
         if ft.is_dir() {
             if !should_skip_dir(&name) {
                 search_dir(root, &path, query, out, limit)?;
@@ -597,5 +659,48 @@ mod tests {
         let root = std::env::current_dir().unwrap();
         assert!(resolve_jailed_path(&root, ".").is_ok());
         assert!(resolve_jailed_path(&root, "../../../../../../etc/passwd").is_err());
+    }
+
+    #[test]
+    fn workspace_tools_skip_symlinks_and_block_crabcc_flags() {
+        let tmp = std::env::temp_dir().join(format!("aristotele_tools_sec_{}", std::process::id()));
+        let outside = std::env::temp_dir().join(format!("aristotele_outside_sec_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let _ = fs::remove_dir_all(&outside);
+        fs::create_dir_all(&tmp).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(tmp.join("ok.txt"), "needle_safe").unwrap();
+        let secret_outside = outside.join("secret.txt");
+        fs::write(&secret_outside, "needle_secret").unwrap();
+
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&secret_outside, tmp.join("link_secret.txt")).unwrap();
+            assert!(resolve_jailed_path(&tmp, "link_secret.txt").is_err());
+            let mut tree = Vec::new();
+            collect_tree(&tmp, &tmp, 0, 3, &mut tree, 50).unwrap();
+            assert!(!tree.iter().any(|l| l.contains("link_secret.txt")));
+            let mut hits = Vec::new();
+            search_dir(&tmp, &tmp, "needle_", &mut hits, 50).unwrap();
+            assert_eq!(hits.len(), 1);
+            assert!(hits[0].contains("ok.txt"));
+        }
+
+        let rt = ToolRuntime {
+            workspace_root: tmp.clone(),
+            coop_base_url: None,
+            coop_model: None,
+            coop_api_key: None,
+            memory: None,
+            policy: PolicyConfig::default(),
+        };
+        let bad = rt.execute_workspace_or_compute(
+            "crabcc_query",
+            &JsonValue::obj(vec![("query", JsonValue::Str("--help".to_string()))]),
+        );
+        assert!(bad.is_err());
+
+        let _ = fs::remove_dir_all(&tmp);
+        let _ = fs::remove_dir_all(&outside);
     }
 }

@@ -1,6 +1,6 @@
 {
   "name": "aristotele-firebase-hybrid",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "description": "Aristotele x Firebase AI Logic Hybrid Inference Studio (#BuildHybridAI 2026)",

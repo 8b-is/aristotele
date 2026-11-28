@@ -2,6 +2,31 @@
 
 All notable changes to **Aristotele** are documented in this file.
 
+## [0.7.0] - 2026-11-28 — `aristotele.vaked.dev` SOTA Release, Maple 20B-A1B Ternary MoE, WebMCP & Full Security Audit
+
+### Added
+- **App Icon Pack, SOTA Website (`aristotele.vaked.dev`) & GEO/AI/LLM Discovery Suite:**
+  - Generated bespoke golden hexagon ternary emblem & multi-res app icon pack (`docs/favicon.svg`, `favicon.ico`, `icons/icon-32.png`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `og-card.png`, `manifest.webmanifest`) and mirrored icons/discovery assets into `firebase-app/public/`.
+  - Added [`docs/robots.txt`](docs/robots.txt), [`docs/sitemap.xml`](docs/sitemap.xml), [`docs/llms.txt`](docs/llms.txt), [`docs/llms-full.txt`](docs/llms-full.txt), `docs/.well-known/{agent.json,mcp.json,ai-plugin.json,security.txt}`, [`docs/skills/index.json`](docs/skills/index.json), [`docs/CNAME.aristotele.vaked.dev`](docs/CNAME.aristotele.vaked.dev), and [`docs/HUMAN_SETUP_TODO.md`](docs/HUMAN_SETUP_TODO.md).
+  - Rebuilt [`docs/index.html`](docs/index.html) targeting 100/100 Lighthouse with semantic landmarks, AAA-contrast typography, `@graph` structured data (`WebSite` + `Organization` + `SoftwareApplication` + `FAQPage`), and inline icon metadata.
+- **Studio WebMCP, 6 Built-In Skills, Full Multimodal, LAN Wizard & Hugging Face Catalog:**
+  - Normalized Firebase backend to canonical `"agent_platform"` (mapping legacy `"vertex_ai"`), added `google_search_grounding` and `webmcp_tools` flags in `FirebaseHybridConfig`, expanded Studio media attachments (`PNG`, `JPG`, `WebP`, `PDF`, `MP3`, `WAV`, `OGG`, `MP4`), and wired `window.AristoteleWebMCP` + `navigator.modelContext`.
+  - Expanded [`crates/aristotele-ayefire/src/ecosystem.rs`](crates/aristotele-ayefire/src/ecosystem.rs) to `18` `8b-is` projects (updating `omnispherepop` & `MLX-QUANT` and adding `design.vaked.dev`, `ayefire-family-hub`, `qwave`, `8c-chat`, `tf-locoformer`), added `13` verified Hugging Face `eightb` / `PeetPedro` / `deepgrove` models (`GET /v1/models/catalog`), and added `6` one-click skills (`GET /v1/skills`).
+- **Maple 20B-A1B Ternary MoE Architecture (`ggml-org/llama.cpp#27000`):**
+  - Added [`crates/aristotele-engine/src/maple.rs`](crates/aristotele-engine/src/maple.rs) with DeepGrove's `MapleArchConfig` (`24` layers, `256` experts / `8` active, `3:1` SWA-512 / Global cadence = `18` SWA + `6` Global, clamped `7.0` SwiGLU, `96.875%` MoE sparsity), pure-Rust `GGML_TYPE_TQ1_0` (`54` B / `256` trits) & `GGML_TYPE_TQ2_0` (`66` B / `256` trits) block codecs, zero-copy `scan_gguf_tq_counts` inside `inspect_model_file`, and `eval_maple_moe_probe`.
+  - Added `"maple"` provider preset (`24` presets total), `maple_moe_eval` MCP tool (`23` tools total), `POST /v1/maple/bench` endpoint, featured Maple UI card in **AI Models**, and Maple verification/benchmark sections in `aristotele verify` & `aristotele bench`.
+- **Command Palette (`Cmd+K` / `Ctrl+K`), Code Copy & Export (`.md`):**
+  - Added filterable keyboard Command Palette (`Cmd+K`), `Cmd+Shift+N` quick new chat, auto-growing composer, 1-click Copy buttons on fenced code blocks, Markdown chat transcript export, and a **Security & Localhost Protection** posture card in **Settings**.
+- **Security Audit Report ([`SECURITY.md`](SECURITY.md)):**
+  - Documented controls `SEC-01` through `SEC-07`, threat model, and vulnerability disclosure policy.
+
+### Security & Performance
+- **HTTP/CSRF/CORS Hardening (`SEC-01`, `SEC-04`):** Removed wildcard `Access-Control-Allow-Origin: *`, added loopback `Host` anti-DNS-rebinding checks, `Sec-Fetch-Site: cross-site` block, validated loopback `Origin` reflection, per-session `X-Aristotele-Token` CSRF protection on browser mutations, security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, HTML CSP), `MAX_CONCURRENT_HTTP = 64` connection bound (`503`), and smuggling/CRLF/response-size protections.
+- **Zero-Sink DOM XSS Elimination (`SEC-02`):** Strengthened HTML/JS `esc()`, removed all dynamic `onclick`/`onchange` template interpolations in favor of delegated event listeners and `data-*` attributes, and added strict `safeImageUrl()` validation.
+- **Secretless Cloud & Hardened Subprocesses (`SEC-03`, `SEC-05`):** Moved `curl` HTTPS auth headers into RAII `0600` temp `--config` files (`--proto =https`), restricted `cli:` bridges to `["claude", "gemini", "codex", "ollama"]`, expanded `PolicyConfig` blocklist (`sh`, `bash`, `zsh`, `sudo`, etc.) and enforced it in `test_connector`, skipped symlinks in `collect_tree`/`search_dir`, capped `read_file` at `4 MiB`, and guarded `crabcc_query` flags.
+- **Entropy & Atomic Private Storage (`SEC-06`, `SEC-07`):** Mixed `/dev/urandom` entropy into newly created `sovereign.key` files, enforced `0700` home/session directories and `write_private_atomic` (`0600` temp + rename) across config, policy, connectors, MemPalace, Honcho, and sessions, and sanitized `FirebaseHybridConfig` & `SettingsUpdate` inputs.
+- **Performance:** Cached `KolibryEngine::hardware_profile()` via `OnceLock` so `/health`, `/v1/settings`, and chat turns avoid repeated Metal device probing.
+
 ## [0.6.0] - 2026-11-28 — #BuildHybridAI 2026 Edition
 
 ### Added

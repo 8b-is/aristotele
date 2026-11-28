@@ -51,6 +51,25 @@ fn workspace_default_seed_key(workspace_root: &Path) -> [u8; 32] {
     blake3_hash(key_seed.as_bytes())
 }
 
+/// Read OS entropy mixed via BLAKE3 (`0`-dep fallback combines time, PID, and stack entropy).
+fn os_random_32(salt: &[u8]) -> [u8; 32] {
+    let mut seed = Vec::with_capacity(64 + salt.len());
+    #[cfg(unix)]
+    {
+        use std::io::Read;
+        if let Ok(mut f) = fs::File::open("/dev/urandom") {
+            let mut buf = [0u8; 32];
+            if f.read_exact(&mut buf).is_ok() {
+                seed.extend_from_slice(&buf);
+            }
+        }
+    }
+    seed.extend_from_slice(&epoch_ms().to_le_bytes());
+    seed.extend_from_slice(&std::process::id().to_le_bytes());
+    seed.extend_from_slice(salt);
+    blake3_hash(&seed)
+}
+
 /// Resolve a stable 32-byte `SPHIST/1` signing key scoped to `<home>/sovereign.key`
 /// so opening Aristotele from any working directory verifies the same `default.wal`.
 pub fn resolve_sovereign_key(home_dir: Option<&Path>, workspace_root: &Path) -> [u8; 32] {
@@ -74,14 +93,8 @@ pub fn resolve_sovereign_key(home_dir: Option<&Path>, workspace_root: &Path) -> 
             }
         }
         let canon = fs::canonicalize(hd).unwrap_or_else(|_| hd.to_path_buf());
-        let derived = blake3_hash(format!("aristotele-home-key::{}", canon.display()).as_bytes());
-        if fs::create_dir_all(hd).is_ok() && fs::write(&key_path, derived).is_ok() {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = fs::set_permissions(&key_path, fs::Permissions::from_mode(0o600));
-            }
-        }
+        let derived = os_random_32(canon.to_string_lossy().as_bytes());
+        let _ = crate::memory::write_private_atomic(&key_path, &derived);
         return derived;
     }
     workspace_default_seed_key(workspace_root)
@@ -196,6 +209,7 @@ impl HybridTelemetry {
 
 struct RuntimeState {
     secret_key: [u8; 32],
+    csrf_token: String,
     session_token: CapabilityToken,
     coordinator: BeeHiveCoordinator<65536>,
     wal: Option<SphistWal>,
@@ -379,9 +393,13 @@ impl AristoteleRuntime {
             policy,
         };
 
+        let csrf_bytes = os_random_32(b"csrf_token");
+        let csrf_token = hex_encode(&csrf_bytes);
+
         Ok(Self {
             state: Mutex::new(RuntimeState {
                 secret_key: cfg.secret_key,
+                csrf_token,
                 session_token,
                 coordinator,
                 wal,
@@ -400,6 +418,10 @@ impl AristoteleRuntime {
                 episode_seq: 0,
             }),
         })
+    }
+
+    pub fn csrf_token(&self) -> String {
+        self.state.lock().unwrap().csrf_token.clone()
     }
 
     pub fn hardware_profile() -> aristotele_engine::HardwareProfile {
@@ -786,18 +808,18 @@ impl AristoteleRuntime {
         let mut guard = self.state.lock().unwrap();
         let mut selected_external_provider = false;
         if let Some(ref p) = upd.primary_provider {
-            let trimmed = p.trim();
+            let trimmed = crate::memory::strip_ctrl(p.trim());
             if trimmed == "kolibry" || trimmed.is_empty() {
                 guard.tools.coop_base_url = None;
                 guard.tools.coop_api_key = None;
             } else {
                 selected_external_provider = true;
-                guard.tools.coop_base_url = Some(trimmed.to_string());
+                guard.tools.coop_base_url = Some(trimmed.clone());
                 let saved_key = guard
                     .tools
                     .memory
                     .as_ref()
-                    .and_then(|m| m.config.key_for(trimmed))
+                    .and_then(|m| m.config.key_for(&trimmed))
                     .map(ToString::to_string);
                 if saved_key.is_some() {
                     guard.tools.coop_api_key = saved_key;
@@ -807,22 +829,22 @@ impl AristoteleRuntime {
                 mem.config.primary_provider = if trimmed.is_empty() {
                     "kolibry".to_string()
                 } else {
-                    trimmed.to_string()
+                    trimmed
                 };
             }
         }
         if let Some(ref m) = upd.default_model {
-            let trimmed = m.trim();
+            let trimmed = crate::memory::strip_ctrl(m.trim());
             guard.tools.coop_model = if trimmed.is_empty() || trimmed == "kolibry-pack5" {
                 None
             } else {
-                Some(trimmed.to_string())
+                Some(trimmed.clone())
             };
             if let Some(ref mut mem) = guard.tools.memory {
                 mem.config.default_model = if trimmed.is_empty() {
                     "kolibry-pack5".to_string()
                 } else {
-                    trimmed.to_string()
+                    trimmed
                 };
             }
         }
@@ -1301,7 +1323,7 @@ impl AristoteleRuntime {
 
     /// Perform live connectivity/capability probe for a named connector.
     pub fn test_connector(&self, id: &str) -> Result<JsonValue, String> {
-        let (conn, max_rung) = {
+        let (conn, max_rung, policy) = {
             let guard = self.state.lock().unwrap();
             let c = guard
                 .connectors
@@ -1309,13 +1331,15 @@ impl AristoteleRuntime {
                 .find(|c| c.id == id)
                 .cloned()
                 .ok_or_else(|| format!("unknown connector '{id}'"))?;
-            (c, guard.session_token.max_rung)
+            (c, guard.session_token.max_rung, guard.tools.policy.clone())
         };
 
         let start = Instant::now();
         let (ok, message) = match conn.kind.as_str() {
             "mcp-stdio" => {
-                if let Some(bin) = find_binary(&conn.target) {
+                if let Err(reason) = policy.check_program(&conn.target) {
+                    (false, reason)
+                } else if let Some(bin) = find_binary(&conn.target) {
                     if max_rung >= CapabilityRung::Rung2ToolExec {
                         match McpStdioClient::connect(
                             bin.to_str().unwrap_or(&conn.target),
@@ -2088,12 +2112,21 @@ fn build_settings_json(guard: &RuntimeState) -> JsonValue {
                     .collect(),
             ),
         ),
-        (
-            "workspace_root",
-            JsonValue::Str(guard.tools.workspace_root.display().to_string()),
-        ),
+        ("workspace_root", JsonValue::Str(guard.tools.workspace_root.display().to_string())),
         ("home_dir", JsonValue::Str(home_dir)),
         ("memory_ready", JsonValue::Bool(guard.tools.memory.is_some())),
+        (
+            "security",
+            JsonValue::obj(vec![
+                ("host_rebinding_guard", JsonValue::Bool(true)),
+                ("loopback_cors_csrf", JsonValue::Bool(true)),
+                ("private_atomic_files", JsonValue::Bool(true)),
+                ("curl_config_secrets", JsonValue::Bool(true)),
+                ("cli_bridge_allowlist", JsonValue::Bool(true)),
+                ("unsafe_blocks_workspace", JsonValue::Int(0)),
+                ("max_concurrent_http", JsonValue::Int(64)),
+            ]),
+        ),
     ])
 }
 

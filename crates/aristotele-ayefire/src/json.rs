@@ -482,4 +482,16 @@ mod tests {
         let reparsed = JsonValue::parse(&serialized).unwrap();
         assert_eq!(val, reparsed);
     }
+
+    #[test]
+    fn json_rejects_excessive_nesting_depth() {
+        let mut deep = String::new();
+        for _ in 0..80 {
+            deep.push('[');
+        }
+        for _ in 0..80 {
+            deep.push(']');
+        }
+        assert_eq!(JsonValue::parse(&deep), Err(JsonError::NestingTooDeep));
+    }
 }

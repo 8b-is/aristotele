@@ -1,0 +1,29 @@
+# Aristotele
+
+> Zero-dependency, OS-agnostic hybrid AI runtime and sovereign Personal AI Studio written in 100% safe Rust (`0` `unsafe` blocks, `0` external `crates.io` dependencies), uniting Chrome Gemini Nano on-device inference, Firebase AI Logic (`Agent Platform Gemini API` & `Gemini Developer API`), Maple 20B-A1B Ternary MoE (`ggml-org/llama.cpp#27000`), LAN/offline GGUF/MLX nodes, Honcho + MemPalace + Engram memory, WebMCP browser tools, and 18 `8b-is` sovereign crates.
+
+## Primary Links
+
+- [Home & Architecture](https://aristotele.vaked.dev/): Overview, benchmarks, security posture, and quickstart
+- [Aristotele Studio WebApp](https://aristotele.vaked.dev/studio.html): Live browser Studio with Chrome Gemini Nano, Firebase AI Logic hybrid routing, WebMCP, Skills, and local daemon attach
+- [Complete LLM Context](https://aristotele.vaked.dev/llms-full.txt): Full technical reference for coding assistants and search agents
+- [Human Setup Checklist](https://aristotele.vaked.dev/HUMAN_SETUP_TODO.md): Firebase Console, App Check, Cloudflare CNAME (`aristotele.vaked.dev`), Chrome Nano, and LAN setup steps
+- [GitHub Repository](https://github.com/8b-is/aristotele): Source code, release binaries, and security policy (`v0.7.0`)
+
+## Core Capabilities
+
+- **Zero-Bloat Safe Rust Core**: Pure stdlib Rust workspace (`aristotele-engine`, `aristotele-ayefire`, `aristotele-cli`, etc.) with `0` `unsafe` blocks and `#![no_std]` bare-metal kernel compatibility (`aarch64-unknown-none`).
+- **Firebase AI Logic Hybrid Routing**: Seamless switching between `prefer_on_device` (Chrome Gemini Nano -> Gemini 2.5 cloud fallback), `only_on_device`, `prefer_in_cloud`, `only_in_cloud`, and local/LAN endpoints with full Multimodal (Image, PDF, Audio, Video), Google Search Grounding (`googleSearch`), and WebMCP function calling.
+- **Maple 20B-A1B Ternary MoE (`llama.cpp#27000`)**: Native `TQ1_0` (1.69 bpw) and `TQ2_0` (2.06 bpw) codecs alongside Kolibry `pack5` (1.60 bpw), `256` experts / `8` active (`96.875%` sparsity), `SWA-512` `3:1` layer awareness, and zero-copy GGUF ternary scanning.
+- **Sovereign Memory Stack**: Honcho user/peer model cards + MemPalace hierarchical wings/drawers/temporal KG + Engram instant-answer hash pinning backed by hash-chained WAL (`SPHIST/1`) and `0600` atomic storage.
+- **WebMCP & Built-In Skills**: Exposes `window.AristoteleWebMCP` and `navigator.modelContext` plus `/.well-known/mcp.json`, JSON-RPC 2.0 `POST /mcp`, A2A `/.well-known/agent.json`, and 6 one-click workflow skills.
+- **Hardened Security Posture**: Loopback Host DNS-rebinding guard, validated origin CORS + per-session `X-Aristotele-Token` CSRF protection, secretless `0600` `--config` curl invocations, strict CLI bridge allowlist, concurrency cap, and symlink workspace jail.
+
+## Machine-Readable Endpoints
+
+- `GET /manifest.webmanifest`: PWA manifest & app icon pack
+- `GET /.well-known/agent.json`: A2A Agent Card (`v0.7.0`)
+- `GET /.well-known/mcp.json`: Model Context Protocol manifest (`2025-03-26`)
+- `GET /.well-known/ai-plugin.json`: OpenAI/Assistant plugin descriptor
+- `GET /.well-known/security.txt`: Security disclosure policy (`RFC 9116`)
+- `GET /skills/index.json`: Six built-in sovereign workflow skills

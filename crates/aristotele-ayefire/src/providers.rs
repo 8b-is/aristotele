@@ -44,7 +44,7 @@ pub struct ProviderPreset {
     pub requires_network: bool,
 }
 
-/// Complete registry of 22 supported provider presets (local, LAN, cloud HTTPS, and subscription CLIs).
+/// Complete registry of 24 supported provider presets (local, LAN, cloud HTTPS, and subscription CLIs).
 pub const PROVIDER_PRESETS: &[ProviderPreset] = &[
     ProviderPreset {
         id: "kolibry",
@@ -88,6 +88,15 @@ pub const PROVIDER_PRESETS: &[ProviderPreset] = &[
         dialect: ProviderDialect::OpenAiCompat,
         base_url: "http://127.0.0.1:8080/v1",
         default_model: "default",
+        api_key_env: "",
+        requires_network: true,
+    },
+    ProviderPreset {
+        id: "maple",
+        display_name: "Maple 20B-A1B Ternary MoE (llama.cpp)",
+        dialect: ProviderDialect::OpenAiCompat,
+        base_url: "http://127.0.0.1:8080/v1",
+        default_model: "deepgrove/maple-preview",
         api_key_env: "",
         requires_network: true,
     },
@@ -834,24 +843,107 @@ fn query_gemini(
     }
 }
 
+const ALLOWED_CLI_BRIDGES: &[&str] = &["claude", "gemini", "codex", "ollama"];
+
+struct TempCurlConfig {
+    path: PathBuf,
+}
+
+impl TempCurlConfig {
+    fn create(url: &str, headers: &[String]) -> Result<Self, String> {
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let id = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            ".aristotele-curl-{}-{id}.cfg",
+            std::process::id()
+        ));
+
+        let mut cfg = String::new();
+        cfg.push_str("url = \"");
+        push_curl_cfg_escaped(&mut cfg, url);
+        cfg.push_str("\"\n");
+        cfg.push_str("header = \"Content-Type: application/json\"\n");
+        for h in headers {
+            cfg.push_str("header = \"");
+            push_curl_cfg_escaped(&mut cfg, h);
+            cfg.push_str("\"\n");
+        }
+
+        let mut opts = std::fs::OpenOptions::new();
+        opts.create_new(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut f = opts
+            .open(&path)
+            .map_err(|e| format!("failed creating private curl config: {e}"))?;
+        f.write_all(cfg.as_bytes()).map_err(|e| {
+            let _ = std::fs::remove_file(&path);
+            format!("failed writing private curl config: {e}")
+        })?;
+        Ok(Self { path })
+    }
+}
+
+impl Drop for TempCurlConfig {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+fn push_curl_cfg_escaped(dst: &mut String, val: &str) {
+    for ch in val.chars() {
+        match ch {
+            '\\' => dst.push_str("\\\\"),
+            '"' => dst.push_str("\\\""),
+            '\r' | '\n' | '\0' => {}
+            _ => dst.push(ch),
+        }
+    }
+}
+
+fn validate_https_curl_inputs(url: &str, headers: &[String]) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("https://") {
+        return Err("HTTPS cloud transport requires an https:// URL".to_string());
+    }
+    if trimmed
+        .chars()
+        .any(|c| matches!(c, '\r' | '\n' | '\0') || c.is_whitespace())
+    {
+        return Err("invalid control or whitespace characters in HTTPS URL".to_string());
+    }
+    for h in headers {
+        if h.chars().any(|c| matches!(c, '\r' | '\n' | '\0')) {
+            return Err("invalid control characters in HTTP header".to_string());
+        }
+    }
+    Ok(())
+}
+
 fn curl_post_json(url: &str, headers: &[String], body: &str) -> Result<String, String> {
+    validate_https_curl_inputs(url, headers)?;
     let curl = find_binary("curl").ok_or_else(|| {
         "curl binary not found on PATH; required for HTTPS cloud endpoints without TLS crates"
             .to_string()
     })?;
+    let cfg = TempCurlConfig::create(url.trim(), headers)?;
     let mut cmd = Command::new(curl);
     cmd.args([
         "--silent",
         "--show-error",
         "--max-time",
         "60",
-        "-H",
-        "Content-Type: application/json",
+        "--proto",
+        "=https",
+        "--max-filesize",
+        "8388608",
+        "--config",
     ]);
-    for h in headers {
-        cmd.arg("-H").arg(h);
-    }
-    cmd.arg("--data-binary").arg("@-").arg(url);
+    cmd.arg(&cfg.path);
+    cmd.arg("--data-binary").arg("@-");
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -876,6 +968,15 @@ fn curl_post_json(url: &str, headers: &[String], body: &str) -> Result<String, S
 
 fn query_cli_bridge(base_url: &str, model: &str, prompt: &str) -> Result<String, String> {
     let bin = base_url.strip_prefix("cli://").unwrap_or(base_url).trim();
+    if !ALLOWED_CLI_BRIDGES.contains(&bin) {
+        return Err(format!(
+            "CLI bridge '{bin}' blocked by security policy (allowed: {})",
+            ALLOWED_CLI_BRIDGES.join(", ")
+        ));
+    }
+    if model.contains('\0') || prompt.contains('\0') || model.trim_start().starts_with('-') {
+        return Err("invalid CLI bridge model or prompt arguments".to_string());
+    }
     let exe = find_binary(bin).ok_or_else(|| format!("CLI bridge binary '{bin}' not found on PATH"))?;
     let mut cmd = Command::new(exe);
     match bin {
@@ -892,14 +993,12 @@ fn query_cli_bridge(base_url: &str, model: &str, prompt: &str) -> Result<String,
             }
         }
         "codex" => {
-            cmd.arg("exec").arg(prompt);
+            cmd.arg("exec").arg("--").arg(prompt);
         }
         "ollama" => {
-            cmd.arg("run").arg(model).arg(prompt);
+            cmd.arg("run").arg(model).arg("--").arg(prompt);
         }
-        _ => {
-            cmd.arg(prompt);
-        }
+        _ => unreachable!(),
     }
     let out = cmd
         .output()
@@ -932,7 +1031,19 @@ mod tests {
         assert_eq!(c.base_url, "cli://claude");
 
         let statuses = detect_available_providers();
-        assert!(statuses.len() >= 20);
+        assert!(statuses.len() >= 24);
         assert!(statuses.iter().any(|s| s.id == "kolibry" && s.available));
+        assert!(statuses.iter().any(|s| s.id == "maple"));
+
+        let maple = ProviderSpec::resolve("maple", None, None);
+        assert_eq!(maple.model, "deepgrove/maple-preview");
+
+        // Security checks: CLI allowlist & HTTPS/CRLF guards
+        assert!(query_cli_bridge("cli://sh", "default", "id").is_err());
+        assert!(query_cli_bridge("cli://bash", "default", "id").is_err());
+        assert!(query_cli_bridge("cli://claude", "--evil-flag", "hi").is_err());
+        assert!(validate_https_curl_inputs("http://evil.com", &[]).is_err());
+        assert!(validate_https_curl_inputs("https://api.openai.com/v1\nX: y", &[]).is_err());
+        assert!(validate_https_curl_inputs("https://api.openai.com/v1", &["Auth: a\r\nb".to_string()]).is_err());
     }
 }

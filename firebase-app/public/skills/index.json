@@ -1,0 +1,41 @@
+{
+  "version": "0.7.0",
+  "skills": [
+    {
+      "id": "maple_moe_probe",
+      "name": "Maple 20B-A1B MoE Probe",
+      "category": "inference",
+      "summary": "Inspect 256E/8A sparse routing, SWA-512 3:1 layers, and TQ1_0 vs pack5 compression parity."
+    },
+    {
+      "id": "security_audit",
+      "name": "Security & Secret Audit",
+      "category": "security",
+      "summary": "Review local endpoints, Host/CORS/CSRF guards, 0600 key storage, and CLI allowlists."
+    },
+    {
+      "id": "repo_cartography",
+      "name": "Smart-Tree Repo Cartography",
+      "category": "code",
+      "summary": "Map codebase crates, entrypoints, and clean minimal-diff refactor targets."
+    },
+    {
+      "id": "palace_recall",
+      "name": "MemPalace + Honcho Recall",
+      "category": "memory",
+      "summary": "Query Honcho user profile cards, MemPalace wings/drawers, and temporal KG triples."
+    },
+    {
+      "id": "lan_node_doctor",
+      "name": "LAN / Offline Node Doctor",
+      "category": "infra",
+      "summary": "Diagnose Ollama (:11434), vLLM (:8000), llama.cpp Maple (:8080), or MLX-QUANT peers."
+    },
+    {
+      "id": "webmcp_bridge",
+      "name": "WebMCP + Google Grounding",
+      "category": "hybrid",
+      "summary": "Invoke browser WebMCP tools or verify answers with Gemini Google Search Grounding."
+    }
+  ]
+}

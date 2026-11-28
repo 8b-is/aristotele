@@ -11,8 +11,8 @@ Thank you for contributing to **Aristotele** — the `8b-is` OS-agnostic persona
 | [`crates/aristotele-spherepop`](crates/aristotele-spherepop/src/lib.rs) | `#![no_std]` + optional `std` | `0` | Reference BLAKE3-256 (single-block fast path & compile-time schedule), `0x62` 64-byte wire frames, `honest-auth` Rung `0..=3`, `SPHIST/1` append/verify WAL |
 | [`crates/aristotele-beehive`](crates/aristotele-beehive/src/lib.rs) | `#![no_std]` + optional `std` | `0` | `F_TOSS` 9-step scheduler, `EngramTable` (`O(1)` canonical `pack5`), `MEM|8` Sinkhorn router, sensitivity gate |
 | [`crates/aristotele-hiverl`](crates/aristotele-hiverl/src/lib.rs) | `#![no_std]` + optional `std` | `0` | `Originist` (`g=0`) trace filter, `T_crit` trace compaction, `SKILL.md` + `OSPOP1` capsule + ShareGPT JSONL export |
-| [`crates/aristotele-engine`](crates/aristotele-engine/src/lib.rs) | `std` | `0` (`kolibry` git dep) | Cross-OS `ReadAt`, GGUF/Safetensors inspection, `8b-is/kolibry` CPU ASM + Metal/CUDA/PM4 `pack5` parity |
-| [`crates/aristotele-ayefire`](crates/aristotele-ayefire/src/lib.rs) | `std` | `0` | Multi-session store (`sessions.rs`), native `MemPalace` + `Honcho` (`palace.rs`), 23-preset provider router, MCP 2.0, HTTP daemon & offline WebApp (`webapp.rs`) |
+| [`crates/aristotele-engine`](crates/aristotele-engine/src/lib.rs) | `std` | `0` (`kolibry` git dep) | Cross-OS `ReadAt`, GGUF (`TQ1_0`/`TQ2_0`) & Safetensors inspection, Maple 20B-A1B MoE codecs/probe (`maple.rs`), `8b-is/kolibry` CPU ASM + Metal/CUDA/PM4 `pack5` parity |
+| [`crates/aristotele-ayefire`](crates/aristotele-ayefire/src/lib.rs) | `std` | `0` | Multi-session store (`sessions.rs`), native `MemPalace` + `Honcho` (`palace.rs`), 24-preset provider router, MCP 2.0 (`23` tools), hardened HTTP daemon (`http.rs`/`server.rs`) & XSS-free WebApp (`webapp.rs`) |
 | [`crates/aristotele-cli`](crates/aristotele-cli/src/main.rs) | `std` | `0` | Unified CLI, 6-tab ANSI TUI (`tui.rs`), WebApp launcher, `setup`, `doctor`, `audit`, `verify`, `bench` |
 
 ---
