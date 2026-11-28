@@ -38,7 +38,7 @@ Keep this guide alongside you when wiring up **Firebase AI Logic**, **Firebase A
    ```
 5. **Run Local Dev Emulators + ADK-Rust Behind-the-Scenes Agent Loop:**
    ```sh
-   # Terminal A: Local Auth (:9099), Firestore (:8080), Hosting (:5000), Emulator UI (:4000)
+   # Terminal A: Local Auth (:9099), Firestore (:8180), Hosting (:5175), Emulator UI (:4100)
    cd firebase-app && npm run dev:emulators
 
    # Terminal B: Offline check or live Gemini / Ollama ADK-Rust loop with Aristotele MCP tools

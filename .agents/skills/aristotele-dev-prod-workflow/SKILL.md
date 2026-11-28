@@ -14,7 +14,7 @@ Use this skill when developing, testing with emulators, deploying, or debugging 
 | **Firebase Project ID** | `ailogic-74fae` | `ailogic-74fae` |
 | **Registered Web App** | `Aristotele Studio (Dev)` | `Aristotele Studio` |
 | **Firebase App ID** | `1:1031258784135:web:444362aad8a51eb35d5322` | `1:1031258784135:web:bf91ebb9b86dc7395d5322` |
-| **Auth / DB Routing** | Auth Emulator `127.0.0.1:9099`, Firestore Emulator `127.0.0.1:8080`, Hosting `127.0.0.1:5000`, Emulator UI `127.0.0.1:4000` | Live Firebase Auth (`ailogic-74fae.firebaseapp.com`) & Cloud Firestore |
+| **Auth / DB Routing** | Auth Emulator `127.0.0.1:9099`, Firestore Emulator `127.0.0.1:8180`, Hosting `127.0.0.1:5175`, Emulator UI `127.0.0.1:4100` | Live Firebase Auth (`ailogic-74fae.firebaseapp.com`) & Cloud Firestore |
 | **App Check** | Debug token enabled (`FIREBASE_APPCHECK_DEBUG_TOKEN=true`) | reCAPTCHA Enterprise site key (`FIREBASE_APPCHECK_DEBUG_TOKEN=false`) |
 | **BigQuery Table** | `ailogic-74fae.aristotele_dev.agent_events` | `ailogic-74fae.aristotele_prod.agent_events` |
 | **Cloud Log Name** | `projects/ailogic-74fae/logs/aristotele-dev` | `projects/ailogic-74fae/logs/aristotele-prod` |
@@ -31,7 +31,7 @@ Use this skill when developing, testing with emulators, deploying, or debugging 
 ## Daily Developer Commands
 
 ```sh
-# 1. Start local Firebase Emulators (Auth :9099, Firestore :8080, Hosting :5000, UI :4000)
+# 1. Start local Firebase Emulators (Auth :9099, Firestore :8180, Hosting :5175, UI :4100)
 cd firebase-app && npm run dev:emulators
 
 # 2. Verify JS modules and JSON configuration

@@ -1,6 +1,6 @@
 /**
  * Environment-aware Firebase Initialization for Aristotele (Project: ailogic-74fae).
- * Distinguishes Development (Emulators on 127.0.0.1:9099 / :8080 + Debug App Check)
+ * Distinguishes Development (Emulators on 127.0.0.1:9099 / :8180 + Debug App Check)
  * from Production (hosted ailogic-74fae endpoints). Never embeds private keys.
  */
 
@@ -75,7 +75,7 @@ export function initFirebaseBackend({
 
   if (wantEmulator && !emulatorAttached) {
     connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
-    connectFirestoreEmulator(db, "127.0.0.1", 8080);
+    connectFirestoreEmulator(db, "127.0.0.1", 8180);
     emulatorAttached = true;
   }
 

@@ -1164,7 +1164,7 @@ async function ensureFirebaseClient() {
     if (env === 'development' && FB_AUTH && FB_DB && !FB_EMULATORS_ATTACHED) {
       try {
         if (FB_MOD.connectAuthEmulator) FB_MOD.connectAuthEmulator(FB_AUTH, 'http://127.0.0.1:9099', { disableWarnings: true });
-        if (FB_MOD.connectFirestoreEmulator) FB_MOD.connectFirestoreEmulator(FB_DB, '127.0.0.1', 8080);
+        if (FB_MOD.connectFirestoreEmulator) FB_MOD.connectFirestoreEmulator(FB_DB, '127.0.0.1', 8180);
         FB_EMULATORS_ATTACHED = true;
       } catch {}
     }

@@ -7,7 +7,7 @@
         "authorizedRedirectUris": [
           "https://ailogic-74fae.firebaseapp.com/__/auth/handler",
           "https://8b-is.github.io/aristotele/studio.html",
-          "http://localhost:5000",
+          "http://localhost:5175",
           "http://localhost:1337"
         ]
       }
@@ -22,14 +22,14 @@
       "port": 9099
     },
     "firestore": {
-      "port": 8080
+      "port": 8180
     },
     "hosting": {
-      "port": 5000
+      "port": 5175
     },
     "ui": {
       "enabled": true,
-      "port": 4000
+      "port": 4100
     },
     "singleProjectMode": true
   },
