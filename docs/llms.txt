@@ -1,28 +1,27 @@
 # Aristotele
 
-> Zero-`crates.io`-dependency, `0 unsafe` Rust hybrid AI assistant and Personal Studio across 6 workspace crates, uniting Chrome Gemini Nano on-device inference, Firebase AI Logic (`Agent Platform Gemini API` & `Gemini Developer API`), Maple 20B-A1B Ternary MoE (`ggml-org/llama.cpp#27000`), LAN/offline GGUF/MLX nodes, Honcho + MemPalace + Engram memory, WebMCP browser tools, and `8b-is` projects. Three internal library crates support `#![no_std]` (`aarch64-unknown-none`), while the CLI/Studio daemon is a standard OS-hosted binary.
+> Zero-`crates.io`-dependency, `0 unsafe` Rust hybrid AI assistant and Personal Studio across 6 workspace crates (`v0.8.0`), uniting Chrome Gemini Nano on-device inference, Firebase AI Logic (`AgentPlatformBackend` & `GoogleAIBackend`, `gemini-3.8-flash`, reCAPTCHA Enterprise App Check), live `Simulate Offline` continuity, BigQuery cost-savings telemetry (`adk-agent-loop`), Harness/Loop/Graph Diff-Gate enforcement (`/v1/harness/*`), Maple 20B-A1B Ternary MoE (`ggml-org/llama.cpp#27000`), Honcho + MemPalace + Engram memory, Kokoro-82M voice, WebMCP browser tools, and `8b-is` projects.
 
 ## Primary Links
 
-- [Home & Architecture](https://aristotele.vaked.dev/): Overview, microbenchmarks, security boundaries, attribution, and quickstart
-- [Aristotele Studio WebApp](https://aristotele.vaked.dev/studio.html): Live browser Studio with Chrome Gemini Nano, Firebase AI Logic hybrid routing, WebMCP, Skills, and local daemon attach
-- [Complete LLM Context](https://aristotele.vaked.dev/llms-full.txt): Full technical reference, quantization accounting, security non-goals, and attribution notice
+- [Live Hosted Hybrid Studio (`ailogic-74fae`)](https://ailogic-74fae.web.app): Zero-friction live demo with 60s Judge Tour, Simulate Offline toggle, Live Savings Ticker, Remote Config, FCM HITL, SHA-256 Vault, and Harness Diff-Gate Demo
+- [Home & Architecture](https://aristotele.vaked.dev/): Overview, visual proof gallery, microbenchmarks, security boundaries, and quickstart
+- [GitHub Pages Studio Mirror](https://aristotele.vaked.dev/studio.html): Standalone browser Studio synced identically from `WEBAPP_HTML`
+- [Devpost #BuildHybridAI 2026 Kit](https://github.com/8b-is/aristotele/blob/main/docs/DEVPOST_SUBMISSION.md): Architecture, 6-shot visual proof gallery, and 115s video script
+- [Complete LLM Context](https://aristotele.vaked.dev/llms-full.txt): Full technical reference, quantization accounting, Harness/Loop/Graph architecture, and attribution notice
 - [Human Setup Checklist](https://aristotele.vaked.dev/HUMAN_SETUP_TODO.md): Firebase Console, App Check, Cloudflare CNAME (`aristotele.vaked.dev`), Chrome Nano, and LAN setup steps
 - [GitHub Repository](https://github.com/8b-is/aristotele): Source code, release binaries, and security policy (`v0.8.0`)
 
 ## Core Capabilities
 
 - **Zero-`crates.io` Safe Rust Core (`6` Workspace Crates):** Pure stdlib Rust workspace (`aristotele-spherepop`, `aristotele-beehive`, `aristotele-hiverl`, `aristotele-engine`, `aristotele-ayefire`, `aristotele-cli`) with `0` `unsafe` blocks/functions in `crates/`, plus `8b-is/kolibry` crates pinned via git in `Cargo.lock`.
-- **Firebase AI Logic Hybrid Routing:** Switch between `prefer_on_device`, `only_on_device`, `prefer_in_cloud`, `only_in_cloud`, and local/LAN endpoints with full Multimodal (Image, PDF, Audio, Video), Google Search Grounding (`googleSearch`), and WebMCP function calling.
-- **Maple 20B-A1B Ternary MoE (`llama.cpp#27000`):** Native `TQ1_0` (`1.6875` bpw) and `TQ2_0` (`2.0625` bpw) codecs alongside Kolibry `pack5` (`1.60` bpw vs. `log2(3) ≈ 1.585` Shannon bound), `256` experts / `8` active (`96.875%` sparsity), `SWA-512` `3:1` layer awareness, and zero-copy GGUF scanning.
-- **Audit Log & Universal Refusal:** Append-only `SPHIST/1` WAL with 64-byte `AuditFrame64` (`0x62` wire discriminator + keyed BLAKE3 MAC), domain-separated `state_digest_u64`, saturating `next_origin_gen`, explicit `F_REFUSE_ALL = 0` universal refusal, and `OSPOP1` payload-digest verification.
-- **Hardened Security Posture (`SEC-01`–`SEC-07`):** Loopback Host DNS-rebinding guard, validated CORS + `X-Aristotele-Token` CSRF protection, secretless `0600` `--config` curl, CLI bridge allowlist, symlink jail, and explicit security non-goals documented in `SECURITY.md`.
+- **Firebase AI Logic Hybrid Routing (`firebase@13.4.0`):** Switch between `prefer_on_device`, `only_on_device`, `prefer_in_cloud`, `only_in_cloud`, Hugging Face Free (`router.huggingface.co/v1`), and local/LAN endpoints with `gemini-3.8-flash` fallback, reCAPTCHA Enterprise App Check, Multimodal (`Image`, `PDF`, `Audio`, `Video`), Google Search Grounding (`googleSearch`), WebMCP function calling, and live `Simulate Offline` continuity queueing.
+- **Harness, Loop & Graph Control Plane (`/v1/harness/*`):** Root `AGENTS.md` repo map (< 3 KiB), sensitive-path deny + secret redaction + 16 KiB tool output caps (`tools.rs`), durable `TaskContract` + `HarnessState` state machine (`harness.rs`), and interactive Diff-Gate reward-hack blocking (`LoopExit::Stalled -> Escalate`).
+- **Telemetry, Remote Config, Vault & Voice:** Owner-scoped Firestore + BigQuery `ailogic-74fae.aristotele_prod.agent_events` 12-col NDJSON sink + Live Cost-Savings Ticker (`$ saved · % local`), live Firebase Remote Config, Service Worker FCM HITL notifications, SHA-256 Sovereign Artifact Vault, Kokoro-82M TTS, and `llm-belie-fs` Independence Scorer.
+- **Maple 20B-A1B Ternary MoE (`llama.cpp#27000`):** Native `TQ1_0` (`1.6875` bpw) and `TQ2_0` (`2.0625` bpw) codecs alongside Kolibry `pack5` (`1.60` bpw), `256` experts / `8` active (`96.875%` sparsity), `SWA-512` `3:1` layer awareness, and zero-copy GGUF scanning.
+- **Audit Log & Hardened Security Posture (`SEC-01`–`SEC-07`):** Append-only `SPHIST/1` WAL with 64-byte `AuditFrame64` (`0x62` wire discriminator + keyed BLAKE3 MAC), domain-separated `state_digest_u64`, saturating `next_origin_gen`, explicit `F_REFUSE_ALL = 0` universal refusal, loopback Host/CORS/CSRF guards, secretless `0600` curl, and symlink-skipping workspace jail.
 
-## Machine-Readable Endpoints
+## Machine-Readable Endpoints & Verification
 
-- `GET /manifest.webmanifest`: PWA manifest & app icon pack
-- `GET /.well-known/agent.json`: A2A Agent Card (`v0.8.0`)
-- `GET /.well-known/mcp.json`: Model Context Protocol manifest (`2025-03-26`, `v0.8.0`)
-- `GET /.well-known/ai-plugin.json`: OpenAI/Assistant plugin descriptor
-- `GET /.well-known/security.txt`: Security disclosure policy (`RFC 9116`)
-- `GET /skills/index.json`: Six built-in workflow skills (`v0.8.0`)
+- `GET /manifest.webmanifest`, `GET /.well-known/{agent.json,mcp.json,ai-plugin.json,security.txt}`, `GET /skills/index.json`
+- Verified on `v0.8.0`: `42/42` workspace Rust unit tests (`-F unsafe_code`, `0` clippy warnings), `5/5` `adk-agent-loop` tests, and `13/13` live headless Chrome CDP E2E tests on `https://ailogic-74fae.web.app`.

@@ -86,7 +86,7 @@
           "name": "How does Firebase AI Logic hybrid routing work inside Aristotele Studio?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Aristotele Studio embeds the Firebase JS SDK v13.4.0 with Prefer On-Device, Only On-Device, Prefer Cloud, and Only Cloud routing across Gemini Developer API or Agent Platform Gemini API, using Chrome Gemini Nano first before optional Gemini 2.5 cloud fallback."
+            "text": "Aristotele Studio embeds the Firebase JS SDK v13.4.0 with Hybrid Auto (Prefer On-Device), Private Only, Cloud First, HF Free, and Local/LAN routing across Gemini Developer API or Agent Platform Gemini API, using Chrome Gemini Nano first before optional Gemini 3.8 Flash cloud fallback protected by reCAPTCHA Enterprise App Check."
           }
         },
         {
@@ -205,6 +205,11 @@ summary{cursor:pointer;font-weight:600}
 details p{margin:10px 0 0;color:var(--muted);font-size:.94rem}
 footer.foot{border-top:1px solid var(--border);padding:28px 0 40px;color:var(--muted);font-size:.88rem}
 .foot-row{display:flex;justify-content:space-between;flex-wrap:wrap;gap:14px;align-items:center}
+.shot-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.shot-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.shot-img{width:100%;height:auto;border-radius:10px;border:1px solid var(--border);display:block;background:#07090d;aspect-ratio:16/10;object-fit:cover;object-position:top}
+.shot-img.mobile{object-fit:contain;max-height:360px}
+@media(max-width:600px){.shot-grid{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -218,13 +223,14 @@ footer.foot{border-top:1px solid var(--border);padding:28px 0 40px;color:var(--m
     </a>
     <nav class="nav" aria-label="Primary">
       <a href="#hybrid">Hybrid AI</a>
+      <a href="#gallery">Screenshots</a>
       <a href="#maple">Maple 20B</a>
       <a href="#webmcp">WebMCP &amp; Skills</a>
       <a href="#lan">LAN &amp; Offline</a>
       <a href="#ecosystem">8b-is &amp; HF</a>
       <a href="#security">Security</a>
       <a href="./HUMAN_SETUP_TODO.md">Setup Guide</a>
-      <a class="btn primary" href="./studio.html">Open Studio</a>
+      <a class="btn primary" href="https://ailogic-74fae.web.app" rel="noopener noreferrer">Open Live Studio</a>
     </nav>
   </div>
 </header>
@@ -244,7 +250,7 @@ footer.foot{border-top:1px solid var(--border);padding:28px 0 40px;color:var(--m
       <div class="stats-bar">
         <div class="stat"><strong>0</strong><span>External crates &amp; unsafe blocks</span></div>
         <div class="stat"><strong id="metric-bin-macos">1.34 MiB</strong><span>macOS arm64 (1.38 MiB Linux musl)</span></div>
-        <div class="stat"><strong>256E / 8A</strong><span>Maple 20B-A1B MoE support</span></div>
+        <div class="stat"><strong>42 + 13</strong><span>Rust unit + live Chrome E2E tests</span></div>
         <div class="stat"><strong>25 + 18</strong><span>AI providers &amp; 8b-is projects</span></div>
       </div>
     </div>
@@ -272,16 +278,16 @@ aristotele --provider http://127.0.0.1:8080/v1 app</code></pre>
   <section id="hybrid" class="sec" aria-labelledby="hybrid-title">
     <div class="sec-head">
       <h2 id="hybrid-title">Firebase AI Logic + Chrome Gemini Nano Hybrid Engine</h2>
-      <p>Keep private prompts on-device by default while unlocking Gemini 2.5 Flash/Pro multimodal reasoning, Google Search Grounding, and browser-native function calling whenever needed.</p>
+      <p>Keep private prompts on-device by default while unlocking Gemini 3.8 Flash multimodal reasoning, Google Search Grounding, reCAPTCHA Enterprise App Check, and browser-native function calling whenever needed.</p>
     </div>
     <div class="grid">
       <article class="card">
         <h3><span>Hybrid Routing Modes</span><span class="pill good">firebase@13.4.0</span></h3>
-        <p class="muted">Switch live between <strong>Hybrid Auto</strong> (<code>prefer_on_device</code>), <strong>Private Only</strong> (<code>only_on_device</code>), <strong>Cloud First</strong> (<code>prefer_in_cloud</code>), and <strong>Local Rust / LAN</strong> (<code>local_rust</code>).</p>
+        <p class="muted">Switch live between <strong>Hybrid Auto</strong> (<code>prefer_on_device</code>), <strong>Private Only</strong> (<code>only_on_device</code>), <strong>Cloud First</strong> (<code>prefer_in_cloud</code>), <strong>HF Free</strong>, and <strong>Local / LAN</strong> (<code>local_rust</code>).</p>
       </article>
       <article class="card">
-        <h3><span>Agent Platform &amp; Developer APIs</span><span class="pill">Dual Backend</span></h3>
-        <p class="muted">Supports both <code>GoogleAIBackend</code> (Gemini Developer API free tier) and canonical <code>AgentPlatformBackend</code> (formerly Vertex AI in Firebase), plus optional App Check (<code>ReCaptchaEnterpriseProvider</code>).</p>
+        <h3><span>Agent Platform &amp; App Check</span><span class="pill">Dual Backend</span></h3>
+        <p class="muted">Supports <code>GoogleAIBackend</code> (Gemini Developer API) and canonical <code>AgentPlatformBackend</code> (<code>gemini-3.8-flash</code>), protected by Firebase App Check (<code>ReCaptchaEnterpriseProvider</code>).</p>
       </article>
       <article class="card">
         <h3><span>Full Multimodal + Grounding</span><span class="pill gold">Image / PDF / Audio / Video</span></h3>
@@ -290,17 +296,50 @@ aristotele --provider http://127.0.0.1:8080/v1 app</code></pre>
     </div>
     <div class="grid" style="margin-top:16px">
       <article class="card">
-        <h3><span>Zero-Friction Judge Tour &amp; Continuity</span><span class="pill good">60s Demo</span></h3>
-        <p class="muted">Pre-configured against live <code>ailogic-74fae</code> with a 3-step interactive Judge Tour, live online/offline cutover indicator, automatic queue flush on reconnect, and zero dead-end errors.</p>
+        <h3><span>Simulate Offline &amp; 60s Tour</span><span class="pill good">Auto-Flush</span></h3>
+        <p class="muted">Pre-configured against live <code>ailogic-74fae</code> with a 3-step interactive Judge Tour, a 1-click <strong>Simulate Offline</strong> cutover bar button, private on-device continuity, and automatic sync on reconnect.</p>
       </article>
       <article class="card">
-        <h3><span>BigQuery Savings &amp; Remote Config</span><span class="pill gold">ailogic-74fae</span></h3>
-        <p class="muted">Tracks live on-device token savings vs. cloud Gemini spend, exports 12-column NDJSON into BigQuery <code>agent_events</code>, syncs owner-scoped Firestore telemetry, and pulls live routing defaults via Firebase Remote Config.</p>
+        <h3><span>Live Savings Ticker &amp; BigQuery</span><span class="pill gold">ailogic-74fae</span></h3>
+        <p class="muted">Tracks live <code>$ saved · % local</code> in the header ticker, syncs owner-scoped Firestore telemetry, exports 12-column BigQuery <code>agent_events</code> NDJSON, and pulls Remote Config + Kokoro-82M voice defaults.</p>
       </article>
       <article class="card">
-        <h3><span>FCM Async HITL &amp; SHA-256 Vault</span><span class="pill good">Service Worker</span></h3>
-        <p class="muted">Dispatches Service Worker interactive notifications (<em>Approve &amp; Run</em> / <em>Force On-Device</em>) for HITL guardrails and mints integrity-hashed <code>.ospop.json</code> memory &amp; telemetry capsules.</p>
+        <h3><span>Harness Diff-Gate &amp; SHA-256 Vault</span><span class="pill good">/v1/harness/*</span></h3>
+        <p class="muted">Stores durable <code>TaskContract</code> + rejected attempts outside model context, enforces sensitive-path &amp; test-edit blocks in <code>HarnessState</code> with stall escalation, and seals <code>.ospop.json</code> capsules with SHA-256.</p>
       </article>
+    </div>
+  </section>
+
+  <section id="gallery" class="sec" aria-labelledby="gallery-title">
+    <div class="sec-head">
+      <h2 id="gallery-title">Live Hosted Studio Screenshots (<a href="https://ailogic-74fae.web.app" rel="noopener noreferrer">ailogic-74fae.web.app</a>)</h2>
+      <p>Captured automatically via headless Chrome CDP against the live Firebase Hosting deployment and verified by our 13-check E2E suite.</p>
+    </div>
+    <div class="shot-grid">
+      <figure class="shot-card" style="margin:0">
+        <img class="shot-img" src="./screenshots/01-studio-welcome-tour.png" alt="Aristotele Studio welcome screen with 60s Judge Tour, Simulate Offline switch, and live ailogic-74fae preset" loading="lazy">
+        <figcaption class="muted"><strong style="color:var(--text)">1. Cold-Start Judge Default:</strong> Zero login wall, 60s Tour, <code>Simulate Offline</code> bar switch, and <code>gemini-3.8-flash</code> hybrid status.</figcaption>
+      </figure>
+      <figure class="shot-card" style="margin:0">
+        <img class="shot-img" src="./screenshots/02-hybrid-chat-offline-continuity.png" alt="Hybrid chat after running 60s Judge Tour steps 1 through 3 with Kokoro Voice Studio and HITL guard" loading="lazy">
+        <figcaption class="muted"><strong style="color:var(--text)">2. Tour 3/3 + Kokoro + HITL:</strong> Hybrid continuity turns, Kokoro-82M Voice Studio, HITL Guard Cloud, and queue auto-flush.</figcaption>
+      </figure>
+      <figure class="shot-card" style="margin:0">
+        <img class="shot-img" src="./screenshots/03-savings-bigquery-telemetry.png" alt="Hybrid Cost Savings and BigQuery Telemetry dashboard showing local vs cloud split and live ticker" loading="lazy">
+        <figcaption class="muted"><strong style="color:var(--text)">3. Live Savings Ticker &amp; BigQuery:</strong> Live routing split bar, token savings KPIs, and <code>ailogic-74fae.aristotele_prod.agent_events</code> table.</figcaption>
+      </figure>
+      <figure class="shot-card" style="margin:0">
+        <img class="shot-img" src="./screenshots/04-harness-diff-gate-escalated.png" alt="Harness Loop and Graph Control Plane showing Diff-Gate blocking secret and test files and escalating on stall" loading="lazy">
+        <figcaption class="muted"><strong style="color:var(--text)">4. Harness Diff-Gate Demo:</strong> Rejects <code>.env.production</code> and protected test edits and escalates cleanly (<code>Node: escalate · Exit: stalled</code>).</figcaption>
+      </figure>
+      <figure class="shot-card" style="margin:0">
+        <img class="shot-img" src="./screenshots/05-remote-config-vault-ondevice.png" alt="Firebase Remote Config live parameter pills and SHA-256 Sovereign Artifact Vault snapshot" loading="lazy">
+        <figcaption class="muted"><strong style="color:var(--text)">5. Remote Config + SHA-256 Vault:</strong> Synced Remote Config defaults, Service Worker FCM push controls, and SHA-256 capsule.</figcaption>
+      </figure>
+      <figure class="shot-card" style="margin:0">
+        <img class="shot-img mobile" src="./screenshots/06-mobile-390x844-studio.png" alt="Responsive mobile 390x844 layout of Aristotele Studio with zero horizontal overflow" loading="lazy">
+        <figcaption class="muted"><strong style="color:var(--text)">6. Mobile Responsive (<code>390x844</code>):</strong> Touch-friendly routing &amp; voice bar with verified <code>390/390px</code> zero horizontal overflow.</figcaption>
+      </figure>
     </div>
   </section>
 

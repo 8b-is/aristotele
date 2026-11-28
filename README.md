@@ -3,13 +3,13 @@
 [![CI](https://github.com/8b-is/aristotele/actions/workflows/ci.yml/badge.svg)](https://github.com/8b-is/aristotele/actions/workflows/ci.yml)
 [![Release](https://github.com/8b-is/aristotele/actions/workflows/release.yml/badge.svg)](https://github.com/8b-is/aristotele/releases/tag/v0.8.0)
 [![Pages](https://img.shields.io/badge/Site-8b--is.github.io%2Faristotele-f3c247.svg)](https://8b-is.github.io/aristotele/)
-[![Live Studio](https://img.shields.io/badge/Live_Hybrid_Studio-Try_Online-3bd6c6.svg)](https://8b-is.github.io/aristotele/studio.html)
+[![Live Studio](https://img.shields.io/badge/Live_Hybrid_Studio-ailogic--74fae.web.app-3bd6c6.svg)](https://ailogic-74fae.web.app)
 [![Security](https://img.shields.io/badge/Security-SEC--01_to_SEC--07_Audited-3bd6c6.svg)](SECURITY.md)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-3bd6c6.svg)](LICENSE)
 
-**Live Hybrid Studio (No Install Needed):** <https://8b-is.github.io/aristotele/studio.html>  
-**Website & One-Click Installers:** <https://8b-is.github.io/aristotele/>  
-**Security Policy & Boundaries (`SEC-01` – `SEC-07`):** [`SECURITY.md`](SECURITY.md) · **Devpost Kit:** [`docs/DEVPOST_SUBMISSION.md`](docs/DEVPOST_SUBMISSION.md) · **Firebase App:** [`firebase-app/`](firebase-app/)
+**Live Hosted Hybrid Studio (Firebase Hosting, Zero Install):** <https://ailogic-74fae.web.app>  
+**Website & GitHub Pages Mirror:** <https://aristotele.vaked.dev/> · <https://8b-is.github.io/aristotele/studio.html>  
+**Security Policy (`SEC-01` – `SEC-07`):** [`SECURITY.md`](SECURITY.md) · **Devpost Kit (`v0.8.0`):** [`docs/DEVPOST_SUBMISSION.md`](docs/DEVPOST_SUBMISSION.md) · **Firebase App:** [`firebase-app/`](firebase-app/)
 
 **Aristotele** is an OS-agnostic, **zero-`crates.io`-dependency** Rust 2024 personal AI assistant and hybrid Studio built across **6 workspace crates** (`0 unsafe` Rust code across `crates/`), combining Chrome Gemini Nano + Firebase AI Logic (`firebase@13.4.0`), [`8b-is/kolibry`](https://github.com/8b-is/kolibry) CPU/Metal ternary weight codecs (`pack5`, `TQ1_0`, `TQ2_0`), **Maple 20B-A1B Ternary MoE** metadata/GGUF probing (`ggml-org/llama.cpp#27000`), `MemPalace` + `Honcho` persistent memory, `SPHIST/1` MAC-authenticated audit logs, and WebMCP browser tools. Three internal core library crates compile `#![no_std]` (`aarch64-unknown-none`), while the top-level CLI/Studio daemon is a standard OS-hosted binary.
 
@@ -23,9 +23,10 @@
 - **Security Hardened (`v0.7.0` Audit — [`SECURITY.md`](SECURITY.md)):**
   - **`SEC-01` – `SEC-07` Verified:** Anti-DNS-rebinding loopback `Host` checks, `Sec-Fetch-Site` + validated loopback CORS + per-session `X-Aristotele-Token` CSRF protection, strict HTML Content-Security-Policy, zero dynamic DOM XSS handlers + `safeImageUrl()`, secretless `0600` temp `--config` `curl` invocation, allowlisted `cli:` bridges, bounded TCP concurrency (`64`), symlink-skipping jailed workspace tools, `/dev/urandom` entropy seeding for new `sovereign.key` files, and `0600` atomic storage writes (`write_private_atomic`).
 - **Official Firebase AI Logic Hybrid Inference (`#BuildHybridAI` 2026):**
-  - **4-Tier Hybrid Routing:** Sub-microsecond `O(1)` Instant `Engram` (with 1-click **Pin / Unpin**) -> Chrome **Gemini Nano** on-device (`InferenceMode.PREFER_ON_DEVICE` / `ONLY_ON_DEVICE`) -> Cloud **Gemini 2.5 Flash / Pro** (`GoogleAIBackend` or `AgentPlatformBackend`, streaming `generateContentStream`) -> Local Sovereign Rust / Maple / Ollama / LM Studio daemon.
-  - **Transparent Privacy & Multimodal UX:** Real-time **Hybrid Privacy Meter** (`% On-Device / Sovereign`), explicit `On-Device Gemini Nano` vs. `Cloud Gemini` attribution badges via `response.inferenceSource`, drag/attach multimodal images (`inlineData`), and optional Firebase **App Check** (`ReCaptchaEnterpriseProvider`).
-  - **Two Zero-Friction Modes:** Open the **Live Hybrid Studio** directly in any browser (`studio.html` / `firebase-app/`) with `localStorage` persistence, or run `aristotele app` locally to unlock filesystem `MemPalace`, `SPHIST/1` audit proofs, `23` MCP tools, and native GPU kernels.
+  - **5-Mode Hybrid Routing:** Sub-microsecond `O(1)` Instant `Engram` (with 1-click **Pin / Unpin**) -> Chrome **Gemini Nano** on-device (`InferenceMode.PREFER_ON_DEVICE` / `ONLY_ON_DEVICE`) -> Cloud **Gemini 3.8 Flash** (`GoogleAIBackend` or `AgentPlatformBackend`, streaming `generateContentStream`, reCAPTCHA Enterprise App Check) -> **Hugging Face Free Router** -> Local Sovereign Rust / Maple / Ollama / LM Studio daemon.
+  - **1-Click `Simulate Offline`, 60s Judge Tour & Live Savings Ticker:** Pre-wired against `ailogic-74fae` with a bar-level **Simulate Offline** toggle + auto-flush sync queue, real-time **`$ saved · % local`** ticker (`ailogic-74fae.aristotele_prod.agent_events`), owner-scoped Cloud Firestore telemetry, Firebase Remote Config defaults, Service Worker FCM HITL notifications, and a **SHA-256 Sovereign Artifact Vault** (`.ospop.json`).
+  - **Harness, Loop & Graph Control Plane ([`AGENTS.md`](AGENTS.md), [`harness.rs`](crates/aristotele-ayefire/src/harness.rs)):** Hardens workspace tools with `.env`/`.pem`/key deny rules + secret redaction + 16 KiB output caps (`tools.rs`), exposes `/v1/harness/state` + `/v1/harness/verify`, injects `TaskContract` + rejected attempts outside context windows, and includes an interactive **Try to Reward-Hack (Diff-Gate Demo)** that escalates cleanly (`LoopExit::Stalled -> Escalate`) when protected tests or secrets are touched.
+  - **Kokoro-82M Voice, Device Advisor & `llm-belie-fs`:** Browser WebGPU / SpeechSynthesis TTS, hardware-aware downloadable model recommendations, and 7-scorer independence auditing (`/v1/beliefs/score`).
 - **Polished, Non-Technical-First Studio (`aristotele app`):**
   - **Hermes/Claude-Style Multi-Session Chat** sidebar (`+ New Chat`, search, pin, rename, delete, `.md` export), **`Cmd+K` / `Ctrl+K` Command Palette**, 1-click **Copy** buttons on Markdown code blocks, auto-growing composer, and crisp inline SVG iconography.
   - **6 Curated Themes:** `Midnight Honey`, `Daylight Paper`, `Nordic Frost`, `Matcha Sage`, `Sunset Ember`, and `High Contrast`.
@@ -36,7 +37,7 @@
   - **Honcho (`honcho.json`):** Dialectic user profile, customizable assistant tone, pinned **Peer Cards**, and transparent auto-learning during conversation (`"My name is..."`, `"I prefer..."`, `"Remember that..."`). Grounded into Firebase Hybrid prompts via `POST /v1/memory/context`.
   - **Markdown & Ecosystem Memory:** `MEMORY.md`, `USER.md`, `SOUL.md`, `connectors.json`, `policy.json`, `skills/`, `.aye_consciousness.m8` (`smart-tree` / `smart-vault`), and persistent home-scoped `SPHIST/1` WAL (`sovereign.key` + `sessions/default.wal`).
 - **24 Built-In Model Providers + Firebase AI Logic Across 5 Transports:**
-  - **Hybrid Web SDK (`firebase@13.4.0`):** Chrome `Gemini Nano` (`InferenceMode.PREFER_ON_DEVICE`) <-> `GoogleAIBackend` / `AgentPlatformBackend` (`gemini-2.5-flash` / `gemini-2.5-pro`)
+  - **Hybrid Web SDK (`firebase@13.4.0`):** Chrome `Gemini Nano` (`InferenceMode.PREFER_ON_DEVICE`) <-> `GoogleAIBackend` / `AgentPlatformBackend` (`gemini-3.8-flash`) + reCAPTCHA Enterprise App Check
   - **In-Process (Private Offline):** `kolibry` (`#![no_std]` ASM NEON/AVX + Metal/CUDA/PM4 + Maple `TQ1_0`/`TQ2_0` codecs) & `O(1)` `EngramTable`
   - **Local / LAN HTTP:** `ollama`, `osaurus`, `lmstudio`, `llamacpp`, `maple` (Maple 20B-A1B MoE), `vllm`, `a6000` (`a6000.8b.is`)
   - **Cloud HTTPS (`0600` curl config):** `openai`, `anthropic` (`/v1/messages`), `gemini` (`:generateContent`), `openrouter`, `nous`, `deepseek`, `groq`, `xai`, `mistral`, `together`, `fireworks`, `github`
@@ -191,11 +192,26 @@ Formal `.dyad` models (`AristoteleHybridMoE` 4-tier request flow conservation + 
 
 ---
 
+## Live Studio Screenshots (`https://ailogic-74fae.web.app`)
+
+| View | Preview |
+|---|---|
+| **Welcome & 60s Judge Tour** | ![Studio Welcome & Tour](docs/screenshots/01-studio-welcome-tour.png) |
+| **Hybrid Continuity + Kokoro + HITL** | ![Hybrid Chat & Offline Continuity](docs/screenshots/02-hybrid-chat-offline-continuity.png) |
+| **Live Savings Ticker & BigQuery** | ![Savings & BigQuery Telemetry](docs/screenshots/03-savings-bigquery-telemetry.png) |
+| **Harness Diff-Gate Demo (`escalate`)** | ![Harness Diff-Gate Escalated](docs/screenshots/04-harness-diff-gate-escalated.png) |
+| **Remote Config + SHA-256 Vault** | ![Remote Config & Vault](docs/screenshots/05-remote-config-vault-ondevice.png) |
+| **Mobile `390x844` (`390/390px`)** | ![Mobile Studio 390x844](docs/screenshots/06-mobile-390x844-studio.png) |
+
+---
+
 ## Cross-Platform Verification Matrix
 
 ```sh
 cargo clippy --workspace --all-targets -- -D warnings -F unsafe_code
-cargo test --workspace
+cargo test --workspace                               # 42/42 passing across 6 crates
+cargo test --manifest-path adk-agent-loop/Cargo.toml # 5/5 passing (ADK-Rust + BigQuery)
+cd firebase-app && npm run check && npm run test:e2e # 13/13 live Chrome CDP E2E passing
 RUSTFLAGS="" cargo check --target aarch64-unknown-none -p aristotele-spherepop -p aristotele-beehive -p aristotele-hiverl --no-default-features
 RUSTFLAGS="" cargo check --target aarch64-unknown-linux-musl --workspace
 RUSTFLAGS="" cargo check --target x86_64-apple-darwin --workspace
