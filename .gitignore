@@ -4,3 +4,17 @@
 *.sphist
 *.ospop
 .DS_Store
+
+# Firebase secrets, debug logs & environments
+.env
+.env.*
+!.env.*.example
+*firebase-adminsdk*.json
+*service-account*.json
+.secrets/
+firebase-debug*.log
+ui-debug.log
+.firebase/
+
+# Standalone ADK-Rust target directory
+/adk-agent-loop/target

@@ -1,0 +1,177 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users/{userId}
+// Document ID: Auth UID (userId)
+// Fields:
+//   - uid: string (required, matches Auth UID, immutable)
+//   - email: string (required, <= 320 chars)
+//   - displayName: string (required, <= 120 chars)
+//   - photoURL: string (required, <= 1024 chars, empty or https://)
+//   - environment: string (required, "development" | "production")
+//   - createdAt: timestamp (optional/required on initial write, immutable)
+//   - updatedAt: timestamp (required)
+//
+// Collection: users/{userId}/sessions/{sessionId}
+// Document ID: Session ID
+// Fields:
+//   - uid: string (required, matches userId, immutable)
+//   - sessionId: string (required, 1..128 chars)
+//   - title: string (required, 0..120 chars)
+//   - pinned: bool (required)
+//   - environment: string (required, "development" | "production")
+//   - messages: list (required, <= 100 entries)
+//   - updatedAt: timestamp (required)
+//
+// Collection: users/{userId}/memory/{docId}
+// Document ID: Document name (e.g., MEMORY.md, USER.md)
+// Fields:
+//   - uid: string (required, matches userId, immutable)
+//   - docId: string (required, 1..128 chars)
+//   - content: string (required, 0..200000 chars)
+//   - environment: string (required, "development" | "production")
+//   - updatedAt: timestamp (required)
+//
+// Collection: users/{userId}/engrams/{engramId}
+// Document ID: Engram slot/key ID
+// Fields:
+//   - uid: string (required, matches userId, immutable)
+//   - skill: string (required, 0..128 chars)
+//   - prompt: string (required, 1..8192 chars)
+//   - response: string (required, 0..65536 chars)
+//   - hits: int (required, >= 0)
+//   - environment: string (required, "development" | "production")
+//   - updatedAt: timestamp (required)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function isValidEnv(env) {
+      return env is string && env in ['development', 'production'];
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidPhotoUrl(url) {
+      return url is string && url.size() <= 1024 && (url == '' || url.matches('^https://.*'));
+    }
+
+    function uidUnchanged(userId) {
+      return request.resource.data.uid is string &&
+             request.resource.data.uid == userId &&
+             request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return request.resource.data.uid == resource.data.uid;
+    }
+
+    function isValidUser(data, userId) {
+      return hasOnlyAllowedFields(['uid', 'email', 'displayName', 'photoURL', 'environment', 'createdAt', 'updatedAt']) &&
+             hasRequiredFields(['uid', 'email', 'displayName', 'photoURL', 'environment', 'updatedAt']) &&
+             uidUnchanged(userId) &&
+             isValidString(data.email, 0, 320) &&
+             isValidString(data.displayName, 0, 120) &&
+             isValidPhotoUrl(data.photoURL) &&
+             isValidEnv(data.environment) &&
+             data.updatedAt is timestamp &&
+             (!('createdAt' in data) || data.createdAt is timestamp);
+    }
+
+    function isValidSession(data, userId, sessionId) {
+      return hasOnlyAllowedFields(['uid', 'sessionId', 'title', 'pinned', 'environment', 'messages', 'updatedAt']) &&
+             hasRequiredFields(['uid', 'sessionId', 'title', 'pinned', 'environment', 'messages', 'updatedAt']) &&
+             uidUnchanged(userId) &&
+             data.sessionId == sessionId &&
+             isValidString(data.sessionId, 1, 128) &&
+             isValidString(data.title, 0, 120) &&
+             data.pinned is bool &&
+             isValidEnv(data.environment) &&
+             data.messages is list &&
+             data.messages.size() <= 100 &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidMemoryDoc(data, userId, docId) {
+      return hasOnlyAllowedFields(['uid', 'docId', 'content', 'environment', 'updatedAt']) &&
+             hasRequiredFields(['uid', 'docId', 'content', 'environment', 'updatedAt']) &&
+             uidUnchanged(userId) &&
+             data.docId == docId &&
+             isValidString(data.docId, 1, 128) &&
+             isValidString(data.content, 0, 200000) &&
+             isValidEnv(data.environment) &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidEngram(data, userId) {
+      return hasOnlyAllowedFields(['uid', 'skill', 'prompt', 'response', 'hits', 'environment', 'updatedAt']) &&
+             hasRequiredFields(['uid', 'skill', 'prompt', 'response', 'hits', 'environment', 'updatedAt']) &&
+             uidUnchanged(userId) &&
+             isValidString(data.skill, 0, 128) &&
+             isValidString(data.prompt, 1, 8192) &&
+             isValidString(data.response, 0, 65536) &&
+             data.hits is int && data.hits >= 0 &&
+             isValidEnv(data.environment) &&
+             data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUser(request.resource.data, userId);
+      allow update: if isOwner(userId) &&
+                       isValidUser(request.resource.data, userId) &&
+                       uidNotModified() &&
+                       (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
+      allow delete: if isOwner(userId);
+
+      match /sessions/{sessionId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidSession(request.resource.data, userId, sessionId);
+        allow update: if isOwner(userId) && isValidSession(request.resource.data, userId, sessionId) && uidNotModified();
+        allow delete: if isOwner(userId);
+      }
+
+      match /memory/{docId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidMemoryDoc(request.resource.data, userId, docId);
+        allow update: if isOwner(userId) && isValidMemoryDoc(request.resource.data, userId, docId) && uidNotModified();
+        allow delete: if isOwner(userId);
+      }
+
+      match /engrams/{engramId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidEngram(request.resource.data, userId);
+        allow update: if isOwner(userId) && isValidEngram(request.resource.data, userId) && uidNotModified();
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    // Default deny all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

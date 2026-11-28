@@ -500,6 +500,38 @@ pre.code{background:var(--bg);border:1px solid var(--line);border-radius:10px;pa
           <div id="fb-test-out" class="muted" style="margin-top:8px"></div>
         </div>
 
+        <div class="card" id="fb-cloud-card" style="margin-bottom:18px">
+          <h3>
+            <span>Firebase Authentication &amp; Cloud Firestore (<code>ailogic-74fae</code>)</span>
+            <span class="pill" id="fb-auth-status">Signed Out</span>
+          </h3>
+          <p class="muted" style="margin-top:0">Sign in with Email/Password or Google to sync sessions &amp; memory across devices under user-owned Firestore rules. Switch between <strong>Development</strong> (local Emulators <code>:9099</code>/<code>:8080</code>) and <strong>Production</strong>.</p>
+          <div class="grid two">
+            <div>
+              <label>Environment &amp; Web App Target</label>
+              <select class="inp" id="fb-env">
+                <option value="production">Production (`ailogic-74fae` Web App `bf91ebb9`)</option>
+                <option value="development">Development (Local Emulators + Dev App `444362aa`)</option>
+              </select>
+            </div>
+            <div style="display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn sm" id="btn-fb-load-ailogic">Load <code>ailogic-74fae</code> Config</button>
+              <button type="button" class="btn sm" id="btn-fb-sync">Sync Chat &amp; Memory</button>
+            </div>
+          </div>
+          <div class="grid two" style="margin-top:10px">
+            <div><label>Email</label><input class="inp" type="email" id="fb-auth-email" placeholder="you@example.com"></div>
+            <div><label>Password</label><input class="inp" type="password" id="fb-auth-pass" placeholder="Min 6 characters"></div>
+          </div>
+          <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px">
+            <button type="button" class="btn primary sm" id="btn-fb-google">Sign in with Google</button>
+            <button type="button" class="btn sm" id="btn-fb-signin">Email Sign In</button>
+            <button type="button" class="btn sm" id="btn-fb-signup">Create Account</button>
+            <button type="button" class="btn sm danger" id="btn-fb-signout">Sign Out</button>
+          </div>
+          <div id="fb-auth-out" class="muted" style="margin-top:8px;font-size:12px"></div>
+        </div>
+
         <div class="card" style="margin-bottom:18px;border-color:var(--good)">
           <h3>
             <span>Maple 20B-A1B Ternary MoE (llama.cpp #27000)</span>
@@ -760,6 +792,44 @@ let S = {
 let FB_MOD = null;
 let FB_APP = null;
 let FB_AI = null;
+let FB_AUTH = null;
+let FB_DB = null;
+let FB_USER = null;
+let FB_EMULATORS_ATTACHED = false;
+
+const AILOGIC_PRESETS = {
+  production: {
+    api_key: 'AIzaSyAdIq9cpZy7FrqQe3R6pU8HNI076D1jJSk',
+    project_id: 'ailogic-74fae',
+    auth_domain: 'ailogic-74fae.firebaseapp.com',
+    app_id: '1:1031258784135:web:bf91ebb9b86dc7395d5322'
+  },
+  development: {
+    api_key: 'AIzaSyAdIq9cpZy7FrqQe3R6pU8HNI076D1jJSk',
+    project_id: 'ailogic-74fae',
+    auth_domain: 'ailogic-74fae.firebaseapp.com',
+    app_id: '1:1031258784135:web:444362aad8a51eb35d5322'
+  }
+};
+
+function currentFbEnv() {
+  const sel = document.getElementById('fb-env');
+  if (sel && (sel.value === 'development' || sel.value === 'production')) return sel.value;
+  return (location.hostname === '127.0.0.1' || location.hostname === 'localhost') ? 'development' : 'production';
+}
+
+function renderAuthStatus(user) {
+  FB_USER = user || null;
+  const pill = document.getElementById('fb-auth-status');
+  if (!pill) return;
+  if (user) {
+    pill.textContent = 'Signed in: ' + (user.email || user.displayName || user.uid.slice(0, 8));
+    pill.className = 'pill good';
+  } else {
+    pill.textContent = 'Signed Out';
+    pill.className = 'pill';
+  }
+}
 
 function mountIcons() {
   document.getElementById('ic-plus').innerHTML = ICONS.plus;
@@ -1055,16 +1125,19 @@ async function ensureFirebaseClient() {
     throw new Error('Firebase API Key, Project ID, and App ID are required under AI Models -> Firebase AI Logic');
   }
   if (!FB_MOD) {
-    const [appMod, aiMod, acMod] = await Promise.all([
+    const [appMod, aiMod, acMod, authMod, fsMod] = await Promise.all([
       import('https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js'),
       import('https://www.gstatic.com/firebasejs/13.4.0/firebase-ai.js'),
-      import('https://www.gstatic.com/firebasejs/13.4.0/firebase-app-check.js').catch(() => null)
+      import('https://www.gstatic.com/firebasejs/13.4.0/firebase-app-check.js').catch(() => null),
+      import('https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js').catch(() => null),
+      import('https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js').catch(() => null)
     ]);
-    FB_MOD = { ...appMod, ...aiMod, ...(acMod || {}) };
+    FB_MOD = { ...appMod, ...aiMod, ...(acMod || {}), ...(authMod || {}), ...(fsMod || {}) };
   }
-  const keyHash = fb.api_key + '|' + fb.project_id + '|' + fb.backend + '|' + fb.app_check_site_key;
+  const env = currentFbEnv();
+  const keyHash = fb.api_key + '|' + fb.project_id + '|' + fb.app_id + '|' + fb.backend + '|' + fb.app_check_site_key + '|' + env;
   if (!FB_APP || FB_APP.__keyHash !== keyHash) {
-    if (fb.app_check_debug) self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+    if (fb.app_check_debug || env === 'development') self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
     const appName = 'aristotele-hybrid-' + Date.now();
     FB_APP = FB_MOD.initializeApp({
       apiKey: fb.api_key,
@@ -1073,6 +1146,7 @@ async function ensureFirebaseClient() {
       appId: fb.app_id
     }, appName);
     FB_APP.__keyHash = keyHash;
+    FB_EMULATORS_ATTACHED = false;
     if (fb.app_check_site_key && FB_MOD.initializeAppCheck && FB_MOD.ReCaptchaEnterpriseProvider) {
       try {
         FB_MOD.initializeAppCheck(FB_APP, {
@@ -1085,8 +1159,103 @@ async function ensureFirebaseClient() {
     const BackendCtor = isAgentPlat ? (FB_MOD.AgentPlatformBackend || FB_MOD.VertexAIBackend) : FB_MOD.GoogleAIBackend;
     const backend = new BackendCtor();
     FB_AI = FB_MOD.getAI(FB_APP, { backend });
+    FB_AUTH = FB_MOD.getAuth ? FB_MOD.getAuth(FB_APP) : null;
+    FB_DB = FB_MOD.getFirestore ? FB_MOD.getFirestore(FB_APP) : null;
+    if (env === 'development' && FB_AUTH && FB_DB && !FB_EMULATORS_ATTACHED) {
+      try {
+        if (FB_MOD.connectAuthEmulator) FB_MOD.connectAuthEmulator(FB_AUTH, 'http://127.0.0.1:9099', { disableWarnings: true });
+        if (FB_MOD.connectFirestoreEmulator) FB_MOD.connectFirestoreEmulator(FB_DB, '127.0.0.1', 8080);
+        FB_EMULATORS_ATTACHED = true;
+      } catch {}
+    }
+    if (FB_AUTH && FB_MOD.onAuthStateChanged) {
+      FB_MOD.onAuthStateChanged(FB_AUTH, u => renderAuthStatus(u));
+    }
   }
-  return { FB_MOD, FB_AI };
+  return { FB_MOD, FB_AI, FB_AUTH, FB_DB };
+}
+
+async function applyAilogicPreset(saveNow) {
+  const env = currentFbEnv();
+  const p = AILOGIC_PRESETS[env] || AILOGIC_PRESETS.production;
+  document.getElementById('fb-apikey').value = p.api_key;
+  document.getElementById('fb-project').value = p.project_id;
+  document.getElementById('fb-appid').value = p.app_id;
+  document.getElementById('fb-authdom').value = p.auth_domain;
+  document.getElementById('fb-enabled').checked = true;
+  document.getElementById('fb-debug').checked = (env === 'development');
+  FB_APP = null; FB_AI = null; FB_AUTH = null; FB_DB = null;
+  if (saveNow) await saveFirebaseConfig();
+  const out = document.getElementById('fb-auth-out');
+  if (out) out.textContent = 'Loaded ' + env + ' client config for ailogic-74fae (' + p.app_id + ').';
+}
+
+async function fbHandleAuthAction(kind) {
+  const out = document.getElementById('fb-auth-out');
+  try {
+    if (!S.firebase || !S.firebase.api_key) await applyAilogicPreset(true);
+    const { FB_MOD: mod, FB_AUTH: auth } = await ensureFirebaseClient();
+    if (!auth) throw new Error('Firebase Auth module failed to load');
+    const email = (document.getElementById('fb-auth-email').value || '').trim();
+    const pass = document.getElementById('fb-auth-pass').value || '';
+    if (kind === 'google') {
+      const prov = new mod.GoogleAuthProvider();
+      const res = await mod.signInWithPopup(auth, prov);
+      renderAuthStatus(res.user);
+      if (out) out.textContent = 'Signed in with Google as ' + (res.user.email || res.user.uid);
+    } else if (kind === 'signin') {
+      if (!email || !pass) throw new Error('Enter email and password first');
+      const res = await mod.signInWithEmailAndPassword(auth, email, pass);
+      renderAuthStatus(res.user);
+      if (out) out.textContent = 'Signed in as ' + (res.user.email || res.user.uid);
+    } else if (kind === 'signup') {
+      if (!email || pass.length < 6) throw new Error('Enter valid email and password (min 6 chars)');
+      const res = await mod.createUserWithEmailAndPassword(auth, email, pass);
+      renderAuthStatus(res.user);
+      if (out) out.textContent = 'Created account ' + (res.user.email || res.user.uid);
+    } else if (kind === 'signout') {
+      await mod.signOut(auth);
+      renderAuthStatus(null);
+      if (out) out.textContent = 'Signed out cleanly.';
+    }
+  } catch (e) {
+    if (out) out.textContent = 'Auth error: ' + (e && e.message ? e.message : String(e));
+    toast('Firebase Auth notice: ' + (e && e.code ? e.code : e.message));
+  }
+}
+
+async function fbSyncCloudStore() {
+  const out = document.getElementById('fb-auth-out');
+  try {
+    const { FB_MOD: mod, FB_DB: db } = await ensureFirebaseClient();
+    if (!FB_USER) throw new Error('Sign in with Email/Password or Google first');
+    if (!db) throw new Error('Firestore SDK not loaded');
+    const env = currentFbEnv();
+    const uid = FB_USER.uid;
+    await mod.setDoc(mod.doc(db, 'users', uid), {
+      uid,
+      email: FB_USER.email || '',
+      displayName: FB_USER.displayName || '',
+      photoURL: FB_USER.photoURL || '',
+      environment: env,
+      updatedAt: mod.serverTimestamp()
+    }, { merge: true });
+    if (S.activeSession) {
+      await mod.setDoc(mod.doc(db, 'users', uid, 'sessions', String(S.activeSession.id)), {
+        uid,
+        sessionId: String(S.activeSession.id),
+        title: String(S.activeSession.title || 'New chat').slice(0, 120),
+        pinned: !!S.activeSession.pinned,
+        environment: env,
+        messages: (S.activeSession.messages || []).slice(-100),
+        updatedAt: mod.serverTimestamp()
+      }, { merge: true });
+    }
+    if (out) out.textContent = 'Synced user profile & active session to Firestore (' + env + ') under users/' + uid;
+    toast('Synced session to Cloud Firestore (' + env + ')');
+  } catch (e) {
+    if (out) out.textContent = 'Firestore sync error: ' + (e && e.message ? e.message : String(e));
+  }
 }
 
 function mapInferenceMode(mod, modeStr) {
@@ -2345,6 +2514,21 @@ function wireDelegatedHandlers() {
         }
       }
     });
+  }
+  const fbCloudCard = document.getElementById('fb-cloud-card');
+  if (fbCloudCard) {
+    fbCloudCard.addEventListener('click', e => {
+      if (e.target.closest('#btn-fb-load-ailogic')) applyAilogicPreset(true);
+      else if (e.target.closest('#btn-fb-google')) fbHandleAuthAction('google');
+      else if (e.target.closest('#btn-fb-signin')) fbHandleAuthAction('signin');
+      else if (e.target.closest('#btn-fb-signup')) fbHandleAuthAction('signup');
+      else if (e.target.closest('#btn-fb-signout')) fbHandleAuthAction('signout');
+      else if (e.target.closest('#btn-fb-sync')) fbSyncCloudStore();
+    });
+    const envSel = document.getElementById('fb-env');
+    if (envSel) {
+      envSel.addEventListener('change', () => applyAilogicPreset(false));
+    }
   }
 }
 

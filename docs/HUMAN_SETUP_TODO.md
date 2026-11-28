@@ -1,6 +1,51 @@
 # Aristotele — Human Setup TODO Checklist
 
-Keep this guide alongside you when wiring up **Firebase AI Logic**, **Chrome Gemini Nano**, **`aristotele.vaked.dev` DNS**, **LAN nodes**, and **Devpost #BuildHybridAI 2026** submission assets. (Never commit private keys or `.env` files to git!)
+Keep this guide alongside you when wiring up **Firebase AI Logic**, **Firebase Auth & Cloud Firestore (`ailogic-74fae`)**, **ADK-Rust (`adk-agent-loop/`)**, **Chrome Gemini Nano**, **`aristotele.vaked.dev` DNS**, **LAN nodes**, and **Devpost #BuildHybridAI 2026** submission assets. (Never commit private keys or `.env` files to git!)
+
+---
+
+## 0. Project `ailogic-74fae` Owner Checklist & Secret Rotation (~5 min)
+
+> [!CAUTION]
+> **Rotate Pasted Private Keys Immediately:** Because the Firebase Admin SDK service account JSON and Web Push VAPID private key were shared in chat history, rotate both before broad release:
+> 1. In **Google Cloud Console -> IAM & Admin -> Service Accounts -> `firebase-adminsdk-fbsvc@ailogic-74fae.iam.gserviceaccount.com` -> Keys**, delete the previously pasted key ID (`4487dd96...` listed in `~/.aristotele/secrets/firebase-admin-ailogic-74fae.json`), create a new JSON key, and overwrite `/Users/peterlodri/.aristotele/secrets/firebase-admin-ailogic-74fae.json` (`chmod 600`).
+> 2. In **Firebase Console -> Project Settings -> Cloud Messaging -> Web configuration -> Web Push certificates**, generate a new key pair, update `/Users/peterlodri/.aristotele/secrets/firebase-ailogic-74fae.env` (`chmod 600`), and replace `VAPID_PUBLIC_KEY` in `firebase-app/src/firebase-env.js` and `firebase-app/.env.*.example`.
+
+### Already Provisioned on `ailogic-74fae` (`1031258784135`)
+- **Production Web App (`Aristotele Studio`):** `1:1031258784135:web:bf91ebb9b86dc7395d5322`
+- **Development Web App (`Aristotele Studio (Dev)`):** `1:1031258784135:web:444362aad8a51eb35d5322`
+- **Local Secret Store (Outside Git, `chmod 700`/`600`):** `/Users/peterlodri/.aristotele/secrets/firebase-admin-ailogic-74fae.json` & `/Users/peterlodri/.aristotele/secrets/firebase-ailogic-74fae.env`
+
+### Owner Permissions Required (Service Account Lacks `serviceusage.services.enable`)
+1. **Enable APIs & Create Cloud Firestore:**
+   - Open [Cloud Firestore Console (`ailogic-74fae`)](https://console.firebase.google.com/project/ailogic-74fae/firestore) and click **Create database** -> choose **(default)** in **Standard / Native mode** (enables `firestore.googleapis.com`).
+2. **Enable Auth Sign-In Providers & Authorized Domains:**
+   - Open [Authentication -> Sign-in method (`ailogic-74fae`)](https://console.firebase.google.com/project/ailogic-74fae/authentication/providers), enable **Email/Password** and **Google** (select project support email; enables `identitytoolkit.googleapis.com`).
+   - Under **Authentication -> Settings -> Authorized domains**, ensure `localhost`, `127.0.0.1`, `8b-is.github.io`, `aristotele.vaked.dev`, `ailogic-74fae.web.app`, and `ailogic-74fae.firebaseapp.com` are listed.
+3. **Interactive CLI Deploy (Rules, Indexes, Auth Config, Hosting):**
+   ```sh
+   cd firebase-app
+   npx -y firebase-tools@latest login
+   npm run deploy:rules
+   npm run deploy:auth
+   npm run deploy:prod
+   ```
+4. **Provision BigQuery Telemetry Datasets (`dev` vs `prod`):**
+   ```sh
+   bq mk --dataset --location=US ailogic-74fae:aristotele_dev
+   bq mk --dataset --location=US ailogic-74fae:aristotele_prod
+   bq query --use_legacy_sql=false < firebase-app/analytics/bigquery-schema.sql
+   ```
+5. **Run Local Dev Emulators + ADK-Rust Behind-the-Scenes Agent Loop:**
+   ```sh
+   # Terminal A: Local Auth (:9099), Firestore (:8080), Hosting (:5000), Emulator UI (:4000)
+   cd firebase-app && npm run dev:emulators
+
+   # Terminal B: Offline check or live Gemini / Ollama ADK-Rust loop with Aristotele MCP tools
+   cargo run --manifest-path adk-agent-loop/Cargo.toml -- --check --env dev
+   # With live Gemini key:
+   # GOOGLE_API_KEY=... cargo run --manifest-path adk-agent-loop/Cargo.toml -- --env prod --provider gemini --prompt "Inspect SPHIST/1 status"
+   ```
 
 ---
 

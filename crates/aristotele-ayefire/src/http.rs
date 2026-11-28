@@ -9,7 +9,7 @@ const MAX_HTTP_HEADER_BYTES: usize = 64 * 1024;
 const MAX_HTTP_BODY_BYTES: usize = 8 * 1024 * 1024;
 const MAX_HTTP_HEADERS: usize = 128;
 
-const STUDIO_CSP: &str = "default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://www.google.com https://www.gstatic.com/recaptcha/; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.gstatic.com https://www.google.com; frame-src https://www.google.com https://www.recaptcha.net; font-src 'self' data:; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+const STUDIO_CSP: &str = "default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://www.google.com https://www.gstatic.com/recaptcha/ https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; worker-src 'self'; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://*.gstatic.com https://www.google.com http://127.0.0.1:8080 http://localhost:8080 http://127.0.0.1:9099 http://localhost:9099; frame-src https://www.google.com https://www.recaptcha.net https://*.firebaseapp.com https://accounts.google.com; font-src 'self' data:; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct HttpRequest {

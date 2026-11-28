@@ -3,11 +3,16 @@
   "version": "0.7.1",
   "private": true,
   "type": "module",
-  "description": "Aristotele x Firebase AI Logic Hybrid Inference Studio (#BuildHybridAI 2026)",
+  "description": "Aristotele x Firebase AI Logic Hybrid Studio, Auth, Firestore, Web Push & BigQuery/Logging (#BuildHybridAI 2026)",
   "scripts": {
-    "check": "node --check src/hybrid-router.js",
-    "serve": "npx firebase emulators:start --only hosting",
-    "deploy": "npx firebase deploy --only hosting"
+    "check": "node --check src/firebase-env.js && node --check src/auth.js && node --check src/firestore-store.js && node --check src/observability.js && node --check src/hybrid-router.js && node --check public/firebase-messaging-sw.js",
+    "serve": "npx -y firebase-tools@latest emulators:start --only hosting,auth,firestore --project dev",
+    "dev:emulators": "npx -y firebase-tools@latest emulators:start --only auth,firestore,hosting --project dev",
+    "deploy:auth": "npx -y firebase-tools@latest deploy --only auth --project prod",
+    "deploy:rules": "npx -y firebase-tools@latest deploy --only firestore:rules,firestore:indexes --project prod",
+    "deploy:dev": "npx -y firebase-tools@latest deploy --only hosting,firestore:rules,firestore:indexes --project dev",
+    "deploy:prod": "npx -y firebase-tools@latest deploy --only hosting,auth,firestore:rules,firestore:indexes --project prod",
+    "deploy": "npx -y firebase-tools@latest deploy --only hosting --project prod"
   },
   "dependencies": {
     "firebase": "^13.4.0"

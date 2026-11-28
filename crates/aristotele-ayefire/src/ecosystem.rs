@@ -159,6 +159,14 @@ pub const ECOSYSTEM_INTEGRATIONS: &[EcosystemIntegration] = &[
         bin_candidates: &[],
         mcp_hint: "Pre-process noisy voice recordings before multimodal audio prompts",
     },
+    EcosystemIntegration {
+        name: "adk-rust",
+        repo: "https://github.com/zavora-ai/adk-rust",
+        role: "Behind-the-scenes async agentic loop, session runner, workflow graphs & multi-provider Rust ADK",
+        wire_mode: "standalone-crate (adk-agent-loop)",
+        bin_candidates: &["aristotele-adk-loop"],
+        mcp_hint: "cargo run --manifest-path adk-agent-loop/Cargo.toml -- --check --env dev",
+    },
 ];
 
 /// Verified sovereign models & benchmarks hosted on Hugging Face (`eightb`, `PeetPedro`, `deepgrove`).

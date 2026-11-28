@@ -1,0 +1,7 @@
+{
+  "projects": {
+    "default": "ailogic-74fae",
+    "dev": "ailogic-74fae",
+    "prod": "ailogic-74fae"
+  }
+}

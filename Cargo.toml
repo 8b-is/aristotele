@@ -8,6 +8,7 @@ members = [
     "crates/aristotele-ayefire",
     "crates/aristotele-cli",
 ]
+exclude = ["adk-agent-loop"]
 
 [workspace.package]
 version = "0.7.1"
