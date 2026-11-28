@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Aristotele v0.2.0 — Sovereign OS-Agnostic BeeHive AI Assistant</title>
+<title>Aristotele v0.3.0 — Sovereign OS-Agnostic BeeHive AI Assistant</title>
 <meta name="description" content="Zero-dependency Rust AI assistant unifying kolibry bare-metal ASM/Metal, 23 LLM providers & CLIs, MCP 2.0, A2A, OpenAI, Anthropic, persistent memory, and 8b-is projects.">
 <style>
 :root{
@@ -60,9 +60,10 @@ footer{margin-top:48px;padding:28px 0 42px;border-top:1px solid var(--line);colo
 <body>
 <div class="wrap">
   <nav>
-    <div class="brand"><span class="hex">0x62</span> Aristotele <span class="tag tag-gold">v0.2.0</span></div>
+    <div class="brand"><span class="hex">0x62</span> Aristotele <span class="tag tag-gold">v0.3.0</span></div>
     <div class="nav-links">
       <a href="#install">Install</a>
+      <a href="#studio">TUI &amp; WebApp</a>
       <a href="#providers">Providers</a>
       <a href="#ecosystem">8b-is Stack</a>
       <a href="https://github.com/8b-is/aristotele">GitHub</a>
@@ -93,7 +94,7 @@ footer{margin-top:48px;padding:28px 0 42px;border-top:1px solid var(--line);colo
     </div>
 
     <div class="cta-row">
-      <a class="btn btn-primary" href="https://github.com/8b-is/aristotele/releases/tag/v0.2.0">Download v0.2.0</a>
+      <a class="btn btn-primary" href="https://github.com/8b-is/aristotele/releases/tag/v0.3.0">Download v0.3.0</a>
       <a class="btn btn-ghost" href="https://github.com/8b-is/aristotele">View Source on GitHub</a>
       <a class="btn btn-ghost" href="https://github.com/8b-is/kolibry">kolibry Engine</a>
     </div>
@@ -117,6 +118,25 @@ footer{margin-top:48px;padding:28px 0 42px;border-top:1px solid var(--line);colo
       <div class="lbl">Kolibry, Ollama, Osaurus, OpenAI, Anthropic, Gemini, OpenRouter &amp; CLI bridges</div>
     </div>
   </div>
+
+  <section id="studio">
+    <h2>Studio WebApp &amp; 6-Tab Terminal TUI</h2>
+    <p class="sec-sub">Run <code>aristotele app</code> to launch the offline WebApp or <code>aristotele tui</code> for the crisp ANSI terminal dashboard — identical live settings, integrations, and connectors in one zero-dependency binary.</p>
+    <div class="grid-3">
+      <div class="card">
+        <h3>1-Click Providers &amp; Rungs <span class="tag tag-gold">Settings</span></h3>
+        <p>Switch between <code>kolibry</code>, Ollama, Claude, Gemini, OpenRouter, or custom endpoints, adjust <code>policy.json</code>, and mint <code>Rung 0..3</code> witnesses live.</p>
+      </div>
+      <div class="card">
+        <h3>Live Connectors Manager <span class="tag">MCP · HTTP · CLI</span></h3>
+        <p>Toggle, add, remove, and live-test <code>smart-tree</code>, <code>crabcc</code>, <code>smart-vault</code>, <code>RustyNanoKVM</code>, <code>substack-mcp</code>, or custom MCP/webhook targets from <code>connectors.json</code>.</p>
+      </div>
+      <div class="card">
+        <h3>Memory &amp; Tool Studio <span class="tag">Hermes Loop</span></h3>
+        <p>Edit <code>MEMORY.md</code> / <code>USER.md</code> / <code>SOUL.md</code>, search skills, promote answers into <code>O(1)</code> Engrams, and invoke capability-gated MCP tools.</p>
+      </div>
+    </div>
+  </section>
 
   <section id="providers">
     <h2>Every Model Provider &amp; Protocol Seam</h2>

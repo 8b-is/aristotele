@@ -494,7 +494,7 @@ pub fn find_binary(name: &str) -> Option<PathBuf> {
     None
 }
 
-fn tcp_probe_fast(host_port: &str, timeout: Duration) -> bool {
+pub fn tcp_probe_fast(host_port: &str, timeout: Duration) -> bool {
     let Ok(addrs) = host_port.to_socket_addrs() else {
         return false;
     };

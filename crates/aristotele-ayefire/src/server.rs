@@ -5,8 +5,11 @@ use crate::ecosystem::probe_ecosystem;
 use crate::http::{HttpRequest, HttpResponse, format_openai_sse_chunks, read_http_request};
 use crate::json::JsonValue;
 use crate::mcp::handle_mcp_request;
+use crate::memory::ConnectorConfig;
 use crate::providers::detect_available_providers;
-use crate::runtime::{AristoteleRuntime, epoch_secs, hex_encode};
+use crate::runtime::{AristoteleRuntime, SettingsUpdate, epoch_secs, hex_encode};
+use crate::tools::BUILTIN_TOOLS;
+use crate::webapp::WEBAPP_HTML;
 use aristotele_spherepop::CapabilityRung;
 use std::io;
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -103,7 +106,7 @@ pub fn route_request(runtime: &AristoteleRuntime, req: &HttpRequest) -> HttpResp
     }
 
     match (req.method.as_str(), req.path.as_str()) {
-        ("GET", "/") => HttpResponse::html(200, CONSOLE_HTML),
+        ("GET", "/") | ("GET", "/app") => HttpResponse::html(200, WEBAPP_HTML),
         ("GET", "/health") => {
             let hw = AristoteleRuntime::hardware_profile();
             let sum = runtime.sphist_summary();
@@ -158,6 +161,18 @@ pub fn route_request(runtime: &AristoteleRuntime, req: &HttpRequest) -> HttpResp
         ("POST", "/v1/webhook") => handle_webhook(runtime, &req.body),
         ("GET", "/v1/providers") => handle_providers_list(),
         ("GET", "/v1/ecosystem") => handle_ecosystem_list(),
+        ("GET", "/v1/settings") => HttpResponse::json(200, &runtime.settings_snapshot()),
+        ("POST", "/v1/settings") => handle_settings_post(runtime, &req.body),
+        ("GET", "/v1/connectors") => HttpResponse::json(
+            200,
+            &JsonValue::obj(vec![("connectors", runtime.list_connectors_json())]),
+        ),
+        ("POST", "/v1/connectors") => handle_connector_upsert(runtime, &req.body),
+        ("POST", "/v1/connectors/toggle") => handle_connector_toggle(runtime, &req.body),
+        ("POST", "/v1/connectors/delete") => handle_connector_delete(runtime, &req.body),
+        ("POST", "/v1/connectors/test") => handle_connector_test(runtime, &req.body),
+        ("GET", "/v1/tools") => handle_tools_list(),
+        ("POST", "/v1/tools/call") => handle_tool_call_http(runtime, &req.body),
         ("GET", "/v1/memory") => handle_memory_get(runtime),
         ("POST", "/v1/memory") => handle_memory_post(runtime, &req.body),
         ("GET", "/v1/sphist") => match runtime.sphist_summary() {
@@ -599,23 +614,42 @@ fn handle_ecosystem_list() -> HttpResponse {
 }
 
 fn handle_memory_get(runtime: &AristoteleRuntime) -> HttpResponse {
-    match runtime.read_memory_doc("MEMORY.md") {
-        Ok(content) => HttpResponse::json(
-            200,
-            &JsonValue::obj(vec![
-                ("configured", JsonValue::Bool(true)),
-                ("doc", JsonValue::Str("MEMORY.md".to_string())),
-                ("content", JsonValue::Str(content)),
-            ]),
-        ),
-        Err(_) => HttpResponse::json(
+    if !runtime.has_memory_store() {
+        return HttpResponse::json(
             200,
             &JsonValue::obj(vec![
                 ("configured", JsonValue::Bool(false)),
                 ("content", JsonValue::Str(String::new())),
+                ("docs", JsonValue::obj(vec![])),
+                ("skills", JsonValue::Arr(Vec::new())),
             ]),
-        ),
+        );
     }
+    let mem = runtime.read_memory_doc("MEMORY.md").unwrap_or_default();
+    let usr = runtime.read_memory_doc("USER.md").unwrap_or_default();
+    let soul = runtime.read_memory_doc("SOUL.md").unwrap_or_default();
+    let skills: Vec<JsonValue> = runtime
+        .list_skills()
+        .into_iter()
+        .map(JsonValue::Str)
+        .collect();
+    HttpResponse::json(
+        200,
+        &JsonValue::obj(vec![
+            ("configured", JsonValue::Bool(true)),
+            ("doc", JsonValue::Str("MEMORY.md".to_string())),
+            ("content", JsonValue::Str(mem.clone())),
+            (
+                "docs",
+                JsonValue::obj(vec![
+                    ("MEMORY.md", JsonValue::Str(mem)),
+                    ("USER.md", JsonValue::Str(usr)),
+                    ("SOUL.md", JsonValue::Str(soul)),
+                ]),
+            ),
+            ("skills", JsonValue::Arr(skills)),
+        ]),
+    )
 }
 
 fn handle_memory_post(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
@@ -627,12 +661,28 @@ fn handle_memory_post(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse 
         Ok(v) => v,
         Err(e) => return error_json(400, &format!("invalid JSON: {e}")),
     };
+    if let (Some(doc), Some(content)) = (
+        parsed.get("doc").and_then(|v| v.as_str()),
+        parsed.get("content").and_then(|v| v.as_str()),
+    ) {
+        return match runtime.write_memory_doc(doc, content) {
+            Ok(path) => HttpResponse::json(
+                200,
+                &JsonValue::obj(vec![
+                    ("ok", JsonValue::Bool(true)),
+                    ("path", JsonValue::Str(path.display().to_string())),
+                ]),
+            ),
+            Err(e) => error_json(400, &e),
+        };
+    }
+
     let section = parsed
         .get("section")
         .and_then(|v| v.as_str())
         .unwrap_or("Verified Insights");
     let Some(note) = parsed.get("note").and_then(|v| v.as_str()) else {
-        return error_json(400, "missing 'note'");
+        return error_json(400, "missing 'note' or ('doc' + 'content')");
     };
     match runtime.append_memory_note(section, note) {
         Ok(path) => HttpResponse::json(
@@ -646,55 +696,159 @@ fn handle_memory_post(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse 
     }
 }
 
-const CONSOLE_HTML: &str = r##"<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Aristotele — Sovereign BeeHive Console</title>
-<style>
-body{margin:0;font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:#0d0e11;color:#eef0f4;padding:24px;max-width:980px;margin-inline:auto}
-h1{color:#f5c542;margin:0 0 8px} .sub{color:#9ca3af;margin-bottom:20px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-bottom:20px}
-.card{background:#16181d;border:1px solid #262933;border-radius:10px;padding:14px}
-textarea,button{font:inherit;border-radius:8px;border:1px solid #303441;background:#101216;color:#eef0f4;padding:10px}
-button{background:#f5c542;color:#0d0e11;font-weight:700;cursor:pointer;border:none}
-pre{white-space:pre-wrap;background:#101216;border:1px solid #262933;border-radius:8px;padding:12px;max-height:360px;overflow:auto}
-</style>
-</head>
-<body>
-<h1>Aristotele Sovereign BeeHive</h1>
-<div class="sub">Zero-dep Rust · kolibry ASM/Metal · SPHIST/1 0x62 Witnesses · OpenAI + Anthropic + MCP + A2A</div>
-<div class="grid">
-  <div class="card"><strong>Node Health</strong><pre id="health">loading...</pre></div>
-  <div class="card"><strong>Providers</strong><pre id="providers">loading...</pre></div>
-</div>
-<div class="card">
-  <strong>Ask Aristotele</strong>
-  <div style="display:flex;gap:8px;margin-top:8px">
-    <textarea id="prompt" rows="2" style="flex:1" placeholder="Ask about workspace, run kolibry_eval, or query connected LLMs..."></textarea>
-    <button onclick="sendChat()">Send</button>
-  </div>
-  <pre id="out" style="margin-top:10px">Ready.</pre>
-</div>
-<script>
-async function refresh(){
-  const h=await fetch('/health').then(r=>r.json());
-  document.getElementById('health').textContent=JSON.stringify(h,null,2);
-  const p=await fetch('/v1/providers').then(r=>r.json());
-  const ready=p.providers.filter(x=>x.available).map(x=>x.id+' ('+x.dialect+')');
-  document.getElementById('providers').textContent='Available ('+ready.length+'/'+p.providers.length+'):\n'+ready.join('\n');
+fn parse_body_json(body: &[u8]) -> Result<JsonValue, HttpResponse> {
+    let raw = std::str::from_utf8(body)
+        .map_err(|_| error_json(400, "request body must be UTF-8 JSON"))?;
+    JsonValue::parse(raw).map_err(|e| error_json(400, &format!("invalid JSON: {e}")))
 }
-async function sendChat(){
-  const p=document.getElementById('prompt').value;
-  const r=await fetch('/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'aristotele-beehive',messages:[{role:'user',content:p}]})}).then(r=>r.json());
-  document.getElementById('out').textContent=JSON.stringify(r,null,2);
-  refresh();
+
+fn handle_settings_post(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let list_field = |k: &str| -> Option<Vec<String>> {
+        parsed.get(k).and_then(|v| v.as_array()).map(|arr| {
+            arr.iter()
+                .filter_map(|x| x.as_str().map(ToString::to_string))
+                .collect()
+        })
+    };
+    let upd = SettingsUpdate {
+        primary_provider: parsed
+            .get("primary_provider")
+            .and_then(|v| v.as_str())
+            .map(ToString::to_string),
+        default_model: parsed
+            .get("default_model")
+            .and_then(|v| v.as_str())
+            .map(ToString::to_string),
+        default_rung: parsed
+            .get("default_rung")
+            .and_then(|v| v.as_u64())
+            .map(|n| n as u8),
+        fallback_providers: list_field("fallback_providers"),
+        denied_programs: list_field("denied_programs"),
+        allowed_programs: list_field("allowed_programs"),
+    };
+    match runtime.update_settings(upd) {
+        Ok(snap) => HttpResponse::json(200, &snap),
+        Err(e) => error_json(400, &e),
+    }
 }
-refresh();
-</script>
-</body>
-</html>
-"##;
+
+fn handle_connector_upsert(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(conn) = ConnectorConfig::from_json(&parsed) else {
+        return error_json(400, "connector payload requires non-empty 'id'");
+    };
+    match runtime.upsert_connector(conn) {
+        Ok(conns) => HttpResponse::json(
+            200,
+            &JsonValue::obj(vec![("ok", JsonValue::Bool(true)), ("connectors", conns)]),
+        ),
+        Err(e) => error_json(400, &e),
+    }
+}
+
+fn handle_connector_toggle(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(id) = parsed.get("id").and_then(|v| v.as_str()) else {
+        return error_json(400, "missing 'id'");
+    };
+    let enabled = parsed
+        .get("enabled")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    match runtime.toggle_connector(id, enabled) {
+        Ok(conns) => HttpResponse::json(
+            200,
+            &JsonValue::obj(vec![("ok", JsonValue::Bool(true)), ("connectors", conns)]),
+        ),
+        Err(e) => error_json(404, &e),
+    }
+}
+
+fn handle_connector_delete(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(id) = parsed.get("id").and_then(|v| v.as_str()) else {
+        return error_json(400, "missing 'id'");
+    };
+    match runtime.delete_connector(id) {
+        Ok(conns) => HttpResponse::json(
+            200,
+            &JsonValue::obj(vec![("ok", JsonValue::Bool(true)), ("connectors", conns)]),
+        ),
+        Err(e) => error_json(404, &e),
+    }
+}
+
+fn handle_connector_test(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(id) = parsed.get("id").and_then(|v| v.as_str()) else {
+        return error_json(400, "missing 'id'");
+    };
+    match runtime.test_connector(id) {
+        Ok(res) => HttpResponse::json(200, &res),
+        Err(e) => error_json(404, &e),
+    }
+}
+
+fn handle_tools_list() -> HttpResponse {
+    let items: Vec<JsonValue> = BUILTIN_TOOLS
+        .iter()
+        .map(|t| {
+            JsonValue::obj(vec![
+                ("name", JsonValue::Str(t.name.to_string())),
+                ("description", JsonValue::Str(t.description.to_string())),
+                (
+                    "required_rung",
+                    JsonValue::Str(t.required_rung.as_str().to_string()),
+                ),
+            ])
+        })
+        .collect();
+    HttpResponse::json(200, &JsonValue::obj(vec![("tools", JsonValue::Arr(items))]))
+}
+
+fn handle_tool_call_http(runtime: &AristoteleRuntime, body: &[u8]) -> HttpResponse {
+    let parsed = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(name) = parsed.get("name").and_then(|v| v.as_str()) else {
+        return error_json(400, "missing tool 'name'");
+    };
+    let empty = JsonValue::obj(vec![]);
+    let args = parsed.get("arguments").unwrap_or(&empty);
+    match runtime.invoke_tool(name, args, None) {
+        Ok(res) => HttpResponse::json(
+            200,
+            &JsonValue::obj(vec![
+                ("allowed", JsonValue::Bool(res.allowed)),
+                ("output", JsonValue::Str(res.output)),
+                (
+                    "witness_seal",
+                    JsonValue::Str(hex_encode(&res.witness_seal)),
+                ),
+                ("audit_head", JsonValue::Str(hex_encode(&res.audit_head))),
+            ]),
+        ),
+        Err(e) => error_json(400, &e),
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -812,7 +966,63 @@ mod tests {
 
         // 4b. Web Console, Anthropic /v1/messages, A2A /.well-known/agent.json + /a2a, providers, ecosystem, webhook
         let console = http_exchange(addr, "GET", "/", None);
-        assert!(console.contains("Aristotele Sovereign BeeHive"));
+        assert!(console.contains("Aristotele Studio"));
+        let app_page = http_exchange(addr, "GET", "/app", None);
+        assert!(app_page.contains("BeeHive Studio"));
+
+        // Settings GET & live POST update
+        let s0 = http_exchange(addr, "GET", "/v1/settings", None);
+        assert!(s0.contains("\"default_rung\":1"));
+        let s1 = http_exchange(
+            addr,
+            "POST",
+            "/v1/settings",
+            Some(r#"{"primary_provider":"kolibry","default_model":"kolibry-pack5","default_rung":2}"#),
+        );
+        assert!(s1.contains("\"default_rung\":2"));
+
+        // Connectors CRUD + live test + cleanup
+        let conns = http_exchange(addr, "GET", "/v1/connectors", None);
+        assert!(conns.contains("\"smart-tree\""));
+        let add_c = http_exchange(
+            addr,
+            "POST",
+            "/v1/connectors",
+            Some(r#"{"id":"echo-tool","name":"Echo CLI","kind":"cli-tool","enabled":true,"target":"echo","args":[],"required_rung":2,"notes":"test"}"#),
+        );
+        assert!(add_c.contains("\"echo-tool\""));
+        let tog_c = http_exchange(
+            addr,
+            "POST",
+            "/v1/connectors/toggle",
+            Some(r#"{"id":"echo-tool","enabled":false}"#),
+        );
+        assert!(tog_c.contains("\"enabled\":false"));
+        let tst_c = http_exchange(
+            addr,
+            "POST",
+            "/v1/connectors/test",
+            Some(r#"{"id":"echo-tool"}"#),
+        );
+        assert!(tst_c.contains("\"ok\":true"));
+        let del_c = http_exchange(
+            addr,
+            "POST",
+            "/v1/connectors/delete",
+            Some(r#"{"id":"echo-tool"}"#),
+        );
+        assert!(!del_c.contains("\"echo-tool\""));
+
+        // Tools REST list & execution
+        let tools_res = http_exchange(addr, "GET", "/v1/tools", None);
+        assert!(tools_res.contains("\"kolibry_info\""));
+        let tool_run = http_exchange(
+            addr,
+            "POST",
+            "/v1/tools/call",
+            Some(r#"{"name":"kolibry_info","arguments":{}}"#),
+        );
+        assert!(tool_run.contains("\"allowed\":true"));
 
         let anth = http_exchange(
             addr,
@@ -879,6 +1089,28 @@ mod tests {
             assert_eq!(wal_entries.len(), 7);
             assert_eq!(wal_sum.refused_ops, 1);
             assert_eq!(wal_sum.collapse_count, 2);
+
+            // Verify HTTP /v1/memory full-doc save & GET round-trip cleanly.
+            let save_req = HttpRequest {
+                method: "POST".to_string(),
+                path: "/v1/memory".to_string(),
+                query: String::new(),
+                headers: Vec::new(),
+                body: br##"{"doc":"USER.md","content":"# Saved via Studio"}"##.to_vec(),
+            };
+            let save_resp = route_request(&resumed, &save_req);
+            assert_eq!(save_resp.status, 200);
+            let get_mem = route_request(
+                &resumed,
+                &HttpRequest {
+                    method: "GET".to_string(),
+                    path: "/v1/memory".to_string(),
+                    query: String::new(),
+                    headers: Vec::new(),
+                    body: Vec::new(),
+                },
+            );
+            assert!(String::from_utf8_lossy(&get_mem.body).contains("Saved via Studio"));
         }
         let _ = std::fs::remove_dir_all(&tmp_home);
     }

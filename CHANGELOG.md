@@ -2,6 +2,18 @@
 
 All notable changes to **Aristotele** are documented in this file.
 
+## [0.3.0] - 2026-11-27
+
+### Added
+- **Offline-First Sovereign WebApp Studio (`GET /`, `GET /app`, `aristotele app`):**
+  - Clean responsive single-page interface with Obsidian & Honeycomb-Gold + Light theme toggle across 6 dedicated tabs: **Chat**, **Providers**, **Integrations**, **Connectors**, **Memory & Tools**, and **Settings & Audit**.
+  - 1-click provider switching, Engram promotion, Markdown editor (`MEMORY.md`, `USER.md`, `SOUL.md`), interactive MCP tool runner, and `honest-auth` 4-rung capability selector.
+- **OS-Agnostic 6-Tab ANSI TUI (`aristotele tui`):**
+  - Safe-Rust interactive terminal UI (`Chat`, `Providers`, `Integrations`, `Connectors`, `Memory`, `Settings`) with `--tab <name>` and `--once` snapshot mode across macOS, Linux, and Windows terminals.
+- **Persistent Connectors & Live Settings API:**
+  - `connectors.json` in `$ARISTOTELE_HOME` / `~/.aristotele` seeded with curated `8b-is` & local defaults (`smart-tree`, `crabcc`, `smart-vault`, `ospop`, `rusty-nanokvm`, `substack-mcp`, `ollama-local`, `a6000-node`).
+  - Live HTTP endpoints (`GET,POST /v1/settings`, `GET,POST /v1/connectors`, `/v1/connectors/toggle`, `/v1/connectors/test`, `/v1/connectors/delete`, `GET /v1/tools`, `POST /v1/tools/call`, and upgraded `GET,POST /v1/memory` full-doc save).
+
 ## [0.2.0] - 2026-11-27
 
 ### Added

@@ -1,9 +1,11 @@
-//! `aristotele`: Sovereign OS-agnostic BeeHive Assistant CLI, multi-protocol daemon & MCP host.
+//! `aristotele`: Sovereign OS-agnostic BeeHive Assistant CLI, TUI, WebApp & MCP host.
+
+mod tui;
 
 use aristotele_ayefire::{
     AristoteleRuntime, JsonValue, McpStdioClient, MemoryStore, RuntimeConfig, audit_wal_file,
     detect_available_providers, format_worker_mask, hex_encode, probe_ecosystem,
-    resolve_default_home, run_mcp_stdio, serve_http,
+    resolve_default_home, run_mcp_stdio, serve_http, spawn_http_server,
 };
 use aristotele_beehive::{BeeHiveCoordinator, DeliberationRequest, DeliberationStatus, EngramTable};
 use aristotele_engine::KolibryEngine;
@@ -16,9 +18,10 @@ use aristotele_spherepop::{
 };
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
-use std::process::ExitCode;
+use std::process::{Command, ExitCode};
 use std::sync::Arc;
 use std::time::Instant;
+use tui::{TuiTab, run_tui};
 
 struct CliOptions {
     workspace: PathBuf,
@@ -30,6 +33,9 @@ struct CliOptions {
     provider: Option<String>,
     model: Option<String>,
     bind: String,
+    tab: String,
+    once: bool,
+    no_open: bool,
     out_dir: Option<PathBuf>,
     skill: String,
     doc: String,
@@ -54,6 +60,9 @@ impl Default for CliOptions {
             provider: std::env::var("ARISTOTELE_PROVIDER").ok(),
             model: std::env::var("ARISTOTELE_MODEL").ok(),
             bind: "127.0.0.1:1337".to_string(),
+            tab: "chat".to_string(),
+            once: false,
+            no_open: false,
             out_dir: None,
             skill: "beehive-session".to_string(),
             doc: "MEMORY.md".to_string(),
@@ -98,6 +107,8 @@ fn main() -> ExitCode {
         "memory" => cmd_memory(opts),
         "ask" => cmd_ask(opts),
         "chat" => cmd_chat(opts),
+        "tui" => cmd_tui(opts),
+        "app" => cmd_app(opts),
         "serve" => cmd_serve(opts),
         "mcp" => cmd_mcp(opts),
         "mcp-call" => cmd_mcp_call(opts),
@@ -145,6 +156,9 @@ fn parse_flags(rest: &[String]) -> Result<CliOptions, String> {
             "--provider" => opts.provider = Some(next_val(&mut i, "--provider")?),
             "--model" => opts.model = Some(next_val(&mut i, "--model")?),
             "--bind" => opts.bind = next_val(&mut i, "--bind")?,
+            "--tab" => opts.tab = next_val(&mut i, "--tab")?,
+            "--once" => opts.once = true,
+            "--no-open" => opts.no_open = true,
             "--out" => opts.out_dir = Some(PathBuf::from(next_val(&mut i, "--out")?)),
             "--skill" => opts.skill = next_val(&mut i, "--skill")?,
             "--doc" => opts.doc = next_val(&mut i, "--doc")?,
@@ -696,6 +710,58 @@ fn cmd_chat(opts: CliOptions) -> Result<(), String> {
     Ok(())
 }
 
+fn cmd_tui(opts: CliOptions) -> Result<(), String> {
+    let cfg = build_runtime_config(&opts, true)?;
+    let rt = AristoteleRuntime::open(cfg)?;
+    let initial = TuiTab::from_name(&opts.tab).ok_or_else(|| {
+        format!(
+            "unknown --tab '{}' (expected chat, providers, integrations, connectors, memory, settings)",
+            opts.tab
+        )
+    })?;
+    run_tui(&rt, initial, opts.once)
+}
+
+fn cmd_app(opts: CliOptions) -> Result<(), String> {
+    let cfg = build_runtime_config(&opts, true)?;
+    let max_rung = cfg.max_rung;
+    let rt = Arc::new(AristoteleRuntime::open(cfg)?);
+    let mut handle =
+        spawn_http_server(Arc::clone(&rt), &opts.bind).map_err(|e| format!("HTTP bind failed: {e}"))?;
+    let url = format!("http://{}/", handle.addr);
+    let hw = AristoteleRuntime::hardware_profile();
+    println!(
+        "Aristotele v{} Studio WebApp running at {url} ({}/{}, cpu={}, max_rung={})",
+        env!("CARGO_PKG_VERSION"),
+        hw.os,
+        hw.arch,
+        hw.cpu_isa,
+        max_rung.as_str()
+    );
+    if !opts.no_open {
+        open_in_os_browser(&url);
+    }
+    if opts.once {
+        handle.stop();
+        return Ok(());
+    }
+    println!("Press Ctrl+C to stop server.");
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(60));
+    }
+}
+
+fn open_in_os_browser(url: &str) {
+    #[cfg(target_os = "macos")]
+    let _ = Command::new("open").arg(url).spawn();
+    #[cfg(target_os = "linux")]
+    let _ = Command::new("xdg-open").arg(url).spawn();
+    #[cfg(target_os = "windows")]
+    let _ = Command::new("cmd").args(["/C", "start", "", url]).spawn();
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+    let _ = url;
+}
+
 fn cmd_serve(opts: CliOptions) -> Result<(), String> {
     let cfg = build_runtime_config(&opts, true)?;
     let max_rung = cfg.max_rung;
@@ -940,8 +1006,12 @@ USAGE:
   aristotele bench                        Benchmark 0x62 seals, O(1) Engram, F_TOSS, and Kolibry pack5
   aristotele ask \"<prompt>\" [FLAGS]       Execute single sovereign deliberation turn
   aristotele chat [FLAGS]                 Interactive Sovereign BeeHive REPL
+  aristotele tui [--tab <name>] [--once] [FLAGS]
+                                          Launch clean 6-tab ANSI TUI (Chat/Providers/Integrations/Connectors/Memory/Settings)
+  aristotele app [--bind 127.0.0.1:1337] [--no-open] [FLAGS]
+                                          Start Sovereign WebApp UI & open it in your browser
   aristotele serve [--bind 127.0.0.1:1337] [FLAGS]
-                                          Start Web Console + OpenAI + Anthropic + MCP + A2A HTTP server
+                                          Start WebApp + OpenAI + Anthropic + MCP + A2A HTTP server
   aristotele mcp [FLAGS]                  Start stdio MCP JSON-RPC 2.0 server
   aristotele mcp-call --cmd <bin> [--arg <a>]* --tool <name> [--json <obj>] [FLAGS]
                                           Connect to an external stdio MCP server & invoke a tool

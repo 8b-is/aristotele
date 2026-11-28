@@ -1,6 +1,7 @@
 //! Hermes- & smart-vault-inspired default persistent memory, user config, and safety policy.
 
 use crate::json::JsonValue;
+use crate::providers::find_binary;
 use aristotele_spherepop::CapabilityRung;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -185,32 +186,193 @@ impl PolicyConfig {
     }
 }
 
-/// Resolve the OS-agnostic Aristotele state home directory (`$ARISTOTELE_HOME` or `~/.aristotele`).
-pub fn resolve_default_home() -> PathBuf {
-    if let Ok(custom) = std::env::var("ARISTOTELE_HOME")
-        && !custom.trim().is_empty()
-    {
-        return PathBuf::from(custom);
-    }
-    if let Ok(home) = std::env::var("HOME")
-        && !home.trim().is_empty()
-    {
-        return PathBuf::from(home).join(".aristotele");
-    }
-    if let Ok(profile) = std::env::var("USERPROFILE")
-        && !profile.trim().is_empty()
-    {
-        return PathBuf::from(profile).join(".aristotele");
-    }
-    PathBuf::from(".aristotele")
+/// Persistent external integration / connector definition stored in `<home>/connectors.json`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ConnectorConfig {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub enabled: bool,
+    pub target: String,
+    pub args: Vec<String>,
+    pub required_rung: u8,
+    pub notes: String,
 }
 
-/// Persistent default memory store (`MEMORY.md`, `USER.md`, `SOUL.md`, `config.json`, `policy.json`).
+impl ConnectorConfig {
+    pub fn to_json(&self) -> JsonValue {
+        JsonValue::obj(vec![
+            ("id", JsonValue::Str(self.id.clone())),
+            ("name", JsonValue::Str(self.name.clone())),
+            ("kind", JsonValue::Str(self.kind.clone())),
+            ("enabled", JsonValue::Bool(self.enabled)),
+            ("target", JsonValue::Str(self.target.clone())),
+            (
+                "args",
+                JsonValue::Arr(
+                    self.args
+                        .iter()
+                        .map(|s| JsonValue::Str(s.clone()))
+                        .collect(),
+                ),
+            ),
+            ("required_rung", JsonValue::Int(self.required_rung as i64)),
+            ("notes", JsonValue::Str(self.notes.clone())),
+        ])
+    }
+
+    pub fn from_json(val: &JsonValue) -> Option<Self> {
+        let id = val.get("id")?.as_str()?.trim().to_string();
+        if id.is_empty() {
+            return None;
+        }
+        let name = val
+            .get("name")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(&id)
+            .to_string();
+        let kind = val
+            .get("kind")
+            .and_then(|v| v.as_str())
+            .unwrap_or("mcp-stdio")
+            .to_string();
+        let enabled = val.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true);
+        let target = val
+            .get("target")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let args = val
+            .get("args")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|x| x.as_str().map(ToString::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let required_rung = val
+            .get("required_rung")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(2)
+            .min(3) as u8;
+        let notes = val
+            .get("notes")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        Some(Self {
+            id,
+            name,
+            kind,
+            enabled,
+            target,
+            args,
+            required_rung,
+            notes,
+        })
+    }
+}
+
+/// Curated default connectors across 8b-is MCP servers, local inference daemons, and webhooks.
+pub fn default_connectors() -> Vec<ConnectorConfig> {
+    let has_bin = |b: &str| find_binary(b).is_some();
+    vec![
+        ConnectorConfig {
+            id: "smart-tree".to_string(),
+            name: "8b-is Smart Tree MCP".to_string(),
+            kind: "mcp-stdio".to_string(),
+            enabled: has_bin("st") || has_bin("smart-tree"),
+            target: if has_bin("smart-tree") {
+                "smart-tree".to_string()
+            } else {
+                "st".to_string()
+            },
+            args: vec!["--mcp".to_string()],
+            required_rung: 2,
+            notes: "MEM8 AST workspace tools & .aye_consciousness.m8 sync".to_string(),
+        },
+        ConnectorConfig {
+            id: "crabcc".to_string(),
+            name: "8b-is CrabCC Symbol Index".to_string(),
+            kind: "cli-tool".to_string(),
+            enabled: has_bin("crabcc"),
+            target: "crabcc".to_string(),
+            args: Vec::new(),
+            required_rung: 2,
+            notes: "47-4400x faster AST symbol query engine".to_string(),
+        },
+        ConnectorConfig {
+            id: "smart-vault".to_string(),
+            name: "8b-is Smart Vault Second Brain".to_string(),
+            kind: "mcp-stdio".to_string(),
+            enabled: has_bin("smart-vault"),
+            target: "smart-vault".to_string(),
+            args: vec!["--mcp".to_string()],
+            required_rung: 2,
+            notes: "#![no_std]+ASM Obsidian knowledge & memory graph".to_string(),
+        },
+        ConnectorConfig {
+            id: "ospop".to_string(),
+            name: "Omnispherepop Weight CLI".to_string(),
+            kind: "cli-tool".to_string(),
+            enabled: has_bin("ospop"),
+            target: "ospop".to_string(),
+            args: Vec::new(),
+            required_rung: 2,
+            notes: "1.6-bpw base-243 pack5 weight audit & capsule tooling".to_string(),
+        },
+        ConnectorConfig {
+            id: "rusty-nanokvm".to_string(),
+            name: "RustyNanoKVM Hardware MCP".to_string(),
+            kind: "mcp-http".to_string(),
+            enabled: false,
+            target: "http://127.0.0.1:8088/mcp".to_string(),
+            args: Vec::new(),
+            required_rung: 3,
+            notes: "Remote bare-metal HDMI/HID KVM control via MCP".to_string(),
+        },
+        ConnectorConfig {
+            id: "substack-mcp".to_string(),
+            name: "Substack MCP 2.0".to_string(),
+            kind: "mcp-stdio".to_string(),
+            enabled: has_bin("substack-mcp"),
+            target: "substack-mcp".to_string(),
+            args: Vec::new(),
+            required_rung: 3,
+            notes: "Zero-unsafe Rust Substack MCP server & reader bridge".to_string(),
+        },
+        ConnectorConfig {
+            id: "ollama-local".to_string(),
+            name: "Ollama Local OpenAI Endpoint".to_string(),
+            kind: "openai-provider".to_string(),
+            enabled: true,
+            target: "http://127.0.0.1:11434/v1".to_string(),
+            args: Vec::new(),
+            required_rung: 3,
+            notes: "Local LLM runtime at loopback port 11434".to_string(),
+        },
+        ConnectorConfig {
+            id: "a6000-node".to_string(),
+            name: "8b-is A6000 Sovereign GPU".to_string(),
+            kind: "openai-provider".to_string(),
+            enabled: false,
+            target: "http://a6000.8b.is:8000/v1".to_string(),
+            args: Vec::new(),
+            required_rung: 3,
+            notes: "LAN RTX 6000 Ada 48GB / high-VRAM cluster node".to_string(),
+        },
+    ]
+}
+
+/// Persistent default memory store (`MEMORY.md`, `USER.md`, `SOUL.md`, `config.json`, `policy.json`, `connectors.json`).
 #[derive(Clone, Debug)]
 pub struct MemoryStore {
     pub home_dir: PathBuf,
     pub config: UserConfig,
     pub policy: PolicyConfig,
+    pub connectors: Vec<ConnectorConfig>,
 }
 
 impl MemoryStore {
@@ -255,10 +417,28 @@ impl MemoryStore {
             pol
         };
 
+        let conn_path = home_dir.join("connectors.json");
+        let connectors = if conn_path.exists() {
+            let txt = fs::read_to_string(&conn_path)
+                .map_err(|e| format!("failed reading {}: {e}", conn_path.display()))?;
+            JsonValue::parse(&txt)
+                .ok()
+                .and_then(|v| v.as_array().map(|a| a.iter().filter_map(ConnectorConfig::from_json).collect()))
+                .unwrap_or_else(default_connectors)
+        } else {
+            let conns = default_connectors();
+            let raw = JsonValue::Arr(conns.iter().map(ConnectorConfig::to_json).collect())
+                .to_json_string();
+            fs::write(&conn_path, raw)
+                .map_err(|e| format!("failed writing {}: {e}", conn_path.display()))?;
+            conns
+        };
+
         Ok(Self {
             home_dir,
             config,
             policy,
+            connectors,
         })
     }
 
@@ -270,6 +450,69 @@ impl MemoryStore {
         .map_err(|e| format!("failed saving config.json: {e}"))
     }
 
+    pub fn save_policy(&self) -> Result<(), String> {
+        fs::write(
+            self.home_dir.join("policy.json"),
+            self.policy.to_json().to_json_string(),
+        )
+        .map_err(|e| format!("failed saving policy.json: {e}"))
+    }
+
+    pub fn save_connectors(&self) -> Result<(), String> {
+        let arr = JsonValue::Arr(self.connectors.iter().map(ConnectorConfig::to_json).collect());
+        fs::write(self.home_dir.join("connectors.json"), arr.to_json_string())
+            .map_err(|e| format!("failed saving connectors.json: {e}"))
+    }
+
+    pub fn upsert_connector(&mut self, conn: ConnectorConfig) -> Result<(), String> {
+        if let Some(existing) = self.connectors.iter_mut().find(|c| c.id == conn.id) {
+            *existing = conn;
+        } else {
+            self.connectors.push(conn);
+        }
+        self.save_connectors()
+    }
+
+    pub fn toggle_connector(&mut self, id: &str, enabled: bool) -> Result<bool, String> {
+        let Some(existing) = self.connectors.iter_mut().find(|c| c.id == id) else {
+            return Ok(false);
+        };
+        existing.enabled = enabled;
+        self.save_connectors()?;
+        Ok(true)
+    }
+
+    pub fn delete_connector(&mut self, id: &str) -> Result<bool, String> {
+        let before = self.connectors.len();
+        self.connectors.retain(|c| c.id != id);
+        if self.connectors.len() == before {
+            return Ok(false);
+        }
+        self.save_connectors()?;
+        Ok(true)
+    }
+
+    pub fn list_skills(&self) -> Vec<String> {
+        let mut names = Vec::new();
+        if let Ok(entries) = fs::read_dir(self.home_dir.join("skills")) {
+            for ent in entries.flatten() {
+                if ent.path().is_dir() {
+                    names.push(ent.file_name().to_string_lossy().into_owned());
+                }
+            }
+        }
+        names.sort();
+        names
+    }
+
+    pub fn write_doc(&self, doc_name: &str, content: &str) -> Result<PathBuf, String> {
+        let safe = resolve_doc_name(doc_name)?;
+        let path = self.home_dir.join(safe);
+        fs::write(&path, content)
+            .map_err(|e| format!("failed writing {}: {e}", path.display()))?;
+        Ok(path)
+    }
+
     pub fn default_wal_path(&self) -> PathBuf {
         self.home_dir.join("sessions").join("default.wal")
     }
@@ -279,16 +522,7 @@ impl MemoryStore {
     }
 
     pub fn read_doc(&self, doc_name: &str) -> Result<String, String> {
-        let safe = match doc_name {
-            "MEMORY.md" | "memory" => "MEMORY.md",
-            "USER.md" | "user" => "USER.md",
-            "SOUL.md" | "soul" => "SOUL.md",
-            other => {
-                return Err(format!(
-                    "unknown memory document '{other}' (expected MEMORY.md, USER.md, or SOUL.md)"
-                ));
-            }
-        };
+        let safe = resolve_doc_name(doc_name)?;
         let path = self.home_dir.join(safe);
         fs::read_to_string(&path).map_err(|e| format!("failed reading {}: {e}", path.display()))
     }
@@ -390,7 +624,7 @@ impl MemoryStore {
         let m8_path = target_dir.join(".aye_consciousness.m8");
         let payload = JsonValue::obj(vec![
             ("format", JsonValue::Str("aye-consciousness-m8/v1".to_string())),
-            ("agent", JsonValue::Str("aristotele-v0.2.0".to_string())),
+            ("agent", JsonValue::Str(concat!("aristotele-v", env!("CARGO_PKG_VERSION")).to_string())),
             ("sphist_audit_head", JsonValue::Str(sphist_head_hex.to_string())),
             ("engram_count", JsonValue::Int(engram_count as i64)),
             ("hardware", JsonValue::Str(hw_label.to_string())),
@@ -415,6 +649,17 @@ impl MemoryStore {
     }
 }
 
+fn resolve_doc_name(doc_name: &str) -> Result<&'static str, String> {
+    match doc_name {
+        "MEMORY.md" | "memory" => Ok("MEMORY.md"),
+        "USER.md" | "user" => Ok("USER.md"),
+        "SOUL.md" | "soul" => Ok("SOUL.md"),
+        other => Err(format!(
+            "unknown memory document '{other}' (expected MEMORY.md, USER.md, or SOUL.md)"
+        )),
+    }
+}
+
 fn write_if_missing(path: &Path, contents: &str) -> Result<(), String> {
     if !path.exists() {
         fs::write(path, contents)
@@ -423,20 +668,41 @@ fn write_if_missing(path: &Path, contents: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Resolve the OS-agnostic Aristotele state home directory (`$ARISTOTELE_HOME` or `~/.aristotele`).
+pub fn resolve_default_home() -> PathBuf {
+    if let Ok(custom) = std::env::var("ARISTOTELE_HOME")
+        && !custom.trim().is_empty()
+    {
+        return PathBuf::from(custom);
+    }
+    if let Ok(home) = std::env::var("HOME")
+        && !home.trim().is_empty()
+    {
+        return PathBuf::from(home).join(".aristotele");
+    }
+    if let Ok(profile) = std::env::var("USERPROFILE")
+        && !profile.trim().is_empty()
+    {
+        return PathBuf::from(profile).join(".aristotele");
+    }
+    PathBuf::from(".aristotele")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn memory_bootstrap_append_search_and_policy() {
+    fn memory_bootstrap_append_search_policy_and_connectors() {
         let tmp = std::env::temp_dir().join(format!("aristotele_mem_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
-        let store = MemoryStore::open_or_bootstrap(tmp.clone()).unwrap();
+        let mut store = MemoryStore::open_or_bootstrap(tmp.clone()).unwrap();
         assert!(tmp.join("MEMORY.md").exists());
         assert!(tmp.join("USER.md").exists());
         assert!(tmp.join("SOUL.md").exists());
         assert!(tmp.join("config.json").exists());
         assert!(tmp.join("policy.json").exists());
+        assert!(tmp.join("connectors.json").exists());
 
         store
             .append_memory("Architecture", "kolibry pack5 runs in-process at 0x62 parity")
@@ -444,8 +710,33 @@ mod tests {
         let hits = store.search_memory("kolibry pack5");
         assert!(!hits.is_empty());
 
+        store.write_doc("USER.md", "# Custom User\n").unwrap();
+        assert_eq!(store.read_doc("USER.md").unwrap(), "# Custom User\n");
+
         assert!(store.policy.check_program("rm").is_err());
         assert!(store.policy.check_program("cargo").is_ok());
+
+        store
+            .upsert_connector(ConnectorConfig {
+                id: "custom-mcp".to_string(),
+                name: "Custom MCP".to_string(),
+                kind: "mcp-stdio".to_string(),
+                enabled: true,
+                target: "echo".to_string(),
+                args: vec!["--mcp".to_string()],
+                required_rung: 2,
+                notes: "test".to_string(),
+            })
+            .unwrap();
+        assert!(store.toggle_connector("custom-mcp", false).unwrap());
+        let reloaded = MemoryStore::open_or_bootstrap(tmp.clone()).unwrap();
+        assert!(
+            reloaded
+                .connectors
+                .iter()
+                .any(|c| c.id == "custom-mcp" && !c.enabled)
+        );
+        assert!(store.delete_connector("custom-mcp").unwrap());
 
         let m8 = store
             .export_aye_consciousness_m8(&tmp, "deadbeef", 3, "macos/aarch64")

@@ -1,4 +1,4 @@
-# Aristotele `v0.2.0` — Sovereign OS-Agnostic BeeHive AI Assistant
+# Aristotele `v0.3.0` — Sovereign OS-Agnostic BeeHive AI Assistant
 
 [![CI](https://github.com/8b-is/aristotele/actions/workflows/ci.yml/badge.svg)](https://github.com/8b-is/aristotele/actions/workflows/ci.yml)
 [![Release](https://github.com/8b-is/aristotele/actions/workflows/release.yml/badge.svg)](https://github.com/8b-is/aristotele/actions/workflows/release.yml)
@@ -9,19 +9,20 @@
 Aristotele is a **zero-`crates.io`-dependency, `0 unsafe` (in `aristotele/crates`), OS-agnostic** Rust 2024 sovereign AI assistant combining:
 
 1. **Easy One-Command Install (`macOS` / `Linux` / `Windows` / `Cargo` / `#![no_std]`):** Self-contained binary (~1.0 MiB on `macos/aarch64`) backed by pinned Git integration with [`8b-is/kolibry`](https://github.com/8b-is/kolibry).
-2. **23 Built-In Model Providers Across 4 Transports:**
+2. **Sovereign Studio WebApp (`aristotele app`) & 6-Tab ANSI TUI (`aristotele tui`):** Clean Dark/Light UIs for **Chat**, **Providers**, **Integrations**, **Connectors** (live toggle, add, test & remove), **Memory & Tools**, and straightforward **Settings & Audit**.
+3. **23 Built-In Model Providers Across 4 Transports:**
    - **In-Process:** `kolibry` (`#![no_std]` ASM NEON/AVX + Metal/CUDA/PM4) & `O(1)` `EngramTable`
    - **Local / LAN HTTP:** `ollama`, `osaurus`, `lmstudio`, `llamacpp`, `vllm`, `a6000` (`a6000.8b.is`)
    - **Cloud HTTPS (OS `curl`):** `openai`, `anthropic` (`/v1/messages`), `gemini` (`:generateContent`), `openrouter`, `nous`, `deepseek`, `groq`, `xai`, `mistral`, `together`, `fireworks`, `github`
    - **Subscription CLI Bridges (Hermes-style zero API billing):** `cli:claude`, `cli:gemini`, `cli:codex`, `cli:ollama`
    - Automatic fallback chains + any custom `http(s)://...` endpoint.
-3. **Default Persistent Memory & Governance Policy (Hermes + `smart-vault` + `agent-assembly` inspired):**
-   - Bootstraps `MEMORY.md`, `USER.md`, `SOUL.md`, `config.json`, `policy.json`, `sessions/`, and `skills/` inside `$ARISTOTELE_HOME` / `~/.aristotele` (or `%USERPROFILE%\.aristotele`).
+4. **Default Persistent Memory, Connectors & Governance Policy (Hermes + `smart-vault` + `agent-assembly` inspired):**
+   - Bootstraps `MEMORY.md`, `USER.md`, `SOUL.md`, `config.json`, `policy.json`, `connectors.json`, `sessions/`, and `skills/` inside `$ARISTOTELE_HOME` / `~/.aristotele` (or `%USERPROFILE%\.aristotele`).
    - Synchronizes `.aye_consciousness.m8` for `8b-is/smart-tree` & `8b-is/smart-vault`.
    - Enforces `honest-auth` 4-rung capabilities + `policy.json` allowlist/denylist before subprocess execution.
-4. **Multi-Protocol Server (`127.0.0.1:1337`) & Bidirectional MCP 2.0:**
-   - `GET /` (Sovereign Web Console), `POST /v1/chat/completions` (OpenAI JSON + SSE), `POST /v1/messages` (Anthropic Messages API), `POST /mcp` & `stdio` (MCP 2.0), `GET /.well-known/agent.json` & `POST /a2a` (Google A2A), `POST /v1/webhook`, `GET /v1/providers`, `GET /v1/ecosystem`, `GET,POST /v1/memory`, `GET /v1/sphist`, `GET,POST /v1/engram`.
-5. **Wired `8b-is` Sovereign Ecosystem (`aristotele ecosystem`):**
+5. **Multi-Protocol Server (`127.0.0.1:1337`) & Bidirectional MCP 2.0:**
+   - `GET /` & `GET /app` (Sovereign WebApp Studio), `POST /v1/chat/completions` (OpenAI JSON + SSE), `POST /v1/messages` (Anthropic Messages API), `POST /mcp` & `stdio` (MCP 2.0), `GET /.well-known/agent.json` & `POST /a2a` (Google A2A), `POST /v1/webhook`, `GET,POST /v1/settings`, `GET,POST /v1/connectors/{,toggle,test,delete}`, `GET /v1/tools`, `POST /v1/tools/call`, `GET /v1/providers`, `GET /v1/ecosystem`, `GET,POST /v1/memory`, `GET /v1/sphist`, `GET,POST /v1/engram`.
+6. **Wired `8b-is` Sovereign Ecosystem (`aristotele ecosystem`):**
    - Live probing and wiring for `kolibry`, `omnispherepop`, `smart-tree`, `smart-vault`, `crabcc`, `MLX-QUANT`, `spherepop-kernel`, `wupz`, `kompress-ultra`, `RustyNanoKVM`, `substack-mcp-rs`, `colibri` / `ayeos`, `rustybox`, and `zeno`.
 
 ## One-Command Installation
@@ -69,7 +70,13 @@ aristotele chat
 aristotele audit
 aristotele hive-rl --skill architecture-probe
 
-# Start multi-protocol server (Console + OpenAI + Anthropic + MCP + A2A + Webhook)
+# Start Sovereign Studio WebApp & open browser (Chat, Providers, Connectors, Memory, Settings)
+aristotele app --bind 127.0.0.1:1337 --rung 3
+
+# Or launch the OS-agnostic 6-tab ANSI TUI in any terminal
+aristotele tui
+
+# Headless server only (Studio + OpenAI + Anthropic + MCP + A2A + Webhook)
 aristotele serve --bind 127.0.0.1:1337 --rung 3
 ```
 

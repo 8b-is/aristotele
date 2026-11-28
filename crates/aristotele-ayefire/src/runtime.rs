@@ -1,8 +1,11 @@
 //! Thread-safe sovereign Aristotele runtime uniting BeeHive, SPHIST/1 WAL, Engram, Kolibry, and Tools.
 
 use crate::json::JsonValue;
-use crate::memory::{MemoryStore, PolicyConfig};
-use crate::providers::{ProviderDialect, ProviderSpec, query_with_fallback};
+use crate::mcp::McpStdioClient;
+use crate::memory::{ConnectorConfig, MemoryStore, PolicyConfig, default_connectors};
+use crate::providers::{
+    ProviderDialect, ProviderSpec, find_binary, query_with_fallback, tcp_probe_fast,
+};
 use crate::tools::{ToolRuntime, find_tool_spec};
 use aristotele_beehive::{
     BAND_COOP_LLM, BeeHiveCoordinator, DeliberationRequest, DeliberationStatus, band_name,
@@ -18,7 +21,7 @@ use aristotele_spherepop::{
 };
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Runtime configuration used to construct [`AristoteleRuntime`].
 #[derive(Clone, Debug)]
@@ -88,7 +91,19 @@ struct RuntimeState {
     engrams: EngramStore,
     tools: ToolRuntime,
     fallback_providers: Vec<String>,
+    connectors: Vec<ConnectorConfig>,
     episode_seq: u64,
+}
+
+/// Live settings update payload applied via TUI, WebApp, or `/v1/settings`.
+#[derive(Clone, Debug, Default)]
+pub struct SettingsUpdate {
+    pub primary_provider: Option<String>,
+    pub default_model: Option<String>,
+    pub default_rung: Option<u8>,
+    pub fallback_providers: Option<Vec<String>>,
+    pub denied_programs: Option<Vec<String>>,
+    pub allowed_programs: Option<Vec<String>>,
 }
 
 /// Thread-safe sovereign assistant controller shared by CLI, HTTP server, and MCP server.
@@ -167,6 +182,11 @@ impl AristoteleRuntime {
             cfg.fallback_providers
         };
 
+        let connectors = memory
+            .as_ref()
+            .map(|m| m.connectors.clone())
+            .unwrap_or_else(default_connectors);
+
         let tools = ToolRuntime {
             workspace_root: cfg.workspace_root,
             coop_base_url,
@@ -186,6 +206,7 @@ impl AristoteleRuntime {
                 engrams,
                 tools,
                 fallback_providers,
+                connectors,
                 episode_seq: 0,
             }),
         })
@@ -458,6 +479,282 @@ impl AristoteleRuntime {
         self.state.lock().unwrap().tools.memory.is_some()
     }
 
+    pub fn write_memory_doc(&self, doc: &str, content: &str) -> Result<PathBuf, String> {
+        let guard = self.state.lock().unwrap();
+        let mem = guard
+            .tools
+            .memory
+            .as_ref()
+            .ok_or_else(|| "default memory store not configured".to_string())?;
+        mem.write_doc(doc, content)
+    }
+
+    pub fn search_memory(&self, query: &str) -> Vec<String> {
+        let guard = self.state.lock().unwrap();
+        guard
+            .tools
+            .memory
+            .as_ref()
+            .map(|m| m.search_memory(query))
+            .unwrap_or_default()
+    }
+
+    pub fn list_skills(&self) -> Vec<String> {
+        let guard = self.state.lock().unwrap();
+        guard
+            .tools
+            .memory
+            .as_ref()
+            .map(|m| m.list_skills())
+            .unwrap_or_default()
+    }
+
+    pub fn settings_snapshot(&self) -> JsonValue {
+        let guard = self.state.lock().unwrap();
+        build_settings_json(&guard)
+    }
+
+    /// Update provider/model/capability-rung/policy live and persist to `config.json` & `policy.json`.
+    pub fn update_settings(&self, upd: SettingsUpdate) -> Result<JsonValue, String> {
+        let mut guard = self.state.lock().unwrap();
+        if let Some(ref p) = upd.primary_provider {
+            let trimmed = p.trim();
+            if trimmed == "kolibry" || trimmed.is_empty() {
+                guard.tools.coop_base_url = None;
+            } else {
+                guard.tools.coop_base_url = Some(trimmed.to_string());
+            }
+            if let Some(ref mut mem) = guard.tools.memory {
+                mem.config.primary_provider = if trimmed.is_empty() {
+                    "kolibry".to_string()
+                } else {
+                    trimmed.to_string()
+                };
+            }
+        }
+        if let Some(ref m) = upd.default_model {
+            let trimmed = m.trim();
+            guard.tools.coop_model = if trimmed.is_empty() || trimmed == "kolibry-pack5" {
+                None
+            } else {
+                Some(trimmed.to_string())
+            };
+            if let Some(ref mut mem) = guard.tools.memory {
+                mem.config.default_model = if trimmed.is_empty() {
+                    "kolibry-pack5".to_string()
+                } else {
+                    trimmed.to_string()
+                };
+            }
+        }
+        if let Some(r_raw) = upd.default_rung {
+            let rung = CapabilityRung::from_u8(r_raw)
+                .ok_or_else(|| format!("invalid capability rung {r_raw}; expected 0..=3"))?;
+            let key = guard.secret_key;
+            guard.session_token = mint_capability(&key, epoch_secs().max(1), rung, b"*", 0);
+            if let Some(ref mut mem) = guard.tools.memory {
+                mem.config.default_rung = rung as u8;
+            }
+        }
+        if let Some(fbs) = upd.fallback_providers {
+            guard.fallback_providers = fbs.clone();
+            if let Some(ref mut mem) = guard.tools.memory {
+                mem.config.fallback_providers = fbs;
+            }
+        }
+        if let Some(denied) = upd.denied_programs {
+            guard.tools.policy.denied_programs = denied.clone();
+            if let Some(ref mut mem) = guard.tools.memory {
+                mem.policy.denied_programs = denied;
+            }
+        }
+        if let Some(allowed) = upd.allowed_programs {
+            guard.tools.policy.allowed_programs = allowed.clone();
+            if let Some(ref mut mem) = guard.tools.memory {
+                mem.policy.allowed_programs = allowed;
+            }
+        }
+
+        if let Some(ref mem) = guard.tools.memory {
+            mem.save_config()?;
+            mem.save_policy()?;
+        }
+
+        let key = guard.secret_key;
+        let tok = guard.session_token;
+        let has_coop_llm = guard.tools.coop_base_url.is_some();
+        let outcome = guard.coordinator.deliberate(
+            &key,
+            &DeliberationRequest {
+                prompt: "settings_update",
+                required_rung: CapabilityRung::Rung0ReadOnly,
+                scope: b"settings_update",
+                token: &tok,
+                now_epoch_s: epoch_secs(),
+                timestamp_ms: epoch_ms(),
+                has_coop_llm,
+                external_engram_hit: false,
+            },
+        );
+        persist_emitted(&mut guard, &outcome, b"settings_update", b"settings_update")?;
+        Ok(build_settings_json(&guard))
+    }
+
+    pub fn list_connectors_json(&self) -> JsonValue {
+        let guard = self.state.lock().unwrap();
+        let items: Vec<JsonValue> = guard
+            .connectors
+            .iter()
+            .map(|c| {
+                let (detected, detail) = probe_connector_quick(c);
+                JsonValue::obj(vec![
+                    ("id", JsonValue::Str(c.id.clone())),
+                    ("name", JsonValue::Str(c.name.clone())),
+                    ("kind", JsonValue::Str(c.kind.clone())),
+                    ("enabled", JsonValue::Bool(c.enabled)),
+                    ("target", JsonValue::Str(c.target.clone())),
+                    (
+                        "args",
+                        JsonValue::Arr(c.args.iter().map(|s| JsonValue::Str(s.clone())).collect()),
+                    ),
+                    ("required_rung", JsonValue::Int(c.required_rung as i64)),
+                    ("notes", JsonValue::Str(c.notes.clone())),
+                    ("detected", JsonValue::Bool(detected)),
+                    ("status_detail", JsonValue::Str(detail)),
+                ])
+            })
+            .collect();
+        JsonValue::Arr(items)
+    }
+
+    pub fn upsert_connector(&self, conn: ConnectorConfig) -> Result<JsonValue, String> {
+        let mut guard = self.state.lock().unwrap();
+        if let Some(existing) = guard.connectors.iter_mut().find(|c| c.id == conn.id) {
+            *existing = conn;
+        } else {
+            guard.connectors.push(conn);
+        }
+        let updated = guard.connectors.clone();
+        if let Some(ref mut mem) = guard.tools.memory {
+            mem.connectors = updated;
+            mem.save_connectors()?;
+        }
+        drop(guard);
+        Ok(self.list_connectors_json())
+    }
+
+    pub fn toggle_connector(&self, id: &str, enabled: bool) -> Result<JsonValue, String> {
+        let mut guard = self.state.lock().unwrap();
+        let Some(existing) = guard.connectors.iter_mut().find(|c| c.id == id) else {
+            return Err(format!("unknown connector '{id}'"));
+        };
+        existing.enabled = enabled;
+        let updated = guard.connectors.clone();
+        if let Some(ref mut mem) = guard.tools.memory {
+            mem.connectors = updated;
+            mem.save_connectors()?;
+        }
+        drop(guard);
+        Ok(self.list_connectors_json())
+    }
+
+    pub fn delete_connector(&self, id: &str) -> Result<JsonValue, String> {
+        let mut guard = self.state.lock().unwrap();
+        let before = guard.connectors.len();
+        guard.connectors.retain(|c| c.id != id);
+        if guard.connectors.len() == before {
+            return Err(format!("unknown connector '{id}'"));
+        }
+        let updated = guard.connectors.clone();
+        if let Some(ref mut mem) = guard.tools.memory {
+            mem.connectors = updated;
+            mem.save_connectors()?;
+        }
+        drop(guard);
+        Ok(self.list_connectors_json())
+    }
+
+    /// Perform live connectivity/capability probe for a named connector.
+    pub fn test_connector(&self, id: &str) -> Result<JsonValue, String> {
+        let (conn, max_rung) = {
+            let guard = self.state.lock().unwrap();
+            let c = guard
+                .connectors
+                .iter()
+                .find(|c| c.id == id)
+                .cloned()
+                .ok_or_else(|| format!("unknown connector '{id}'"))?;
+            (c, guard.session_token.max_rung)
+        };
+
+        let start = Instant::now();
+        let (ok, message) = match conn.kind.as_str() {
+            "mcp-stdio" => {
+                if let Some(bin) = find_binary(&conn.target) {
+                    if max_rung >= CapabilityRung::Rung2ToolExec {
+                        match McpStdioClient::connect(
+                            bin.to_str().unwrap_or(&conn.target),
+                            &conn.args,
+                        ) {
+                            Ok(mut client) => match client.list_tools() {
+                                Ok(tools_val) => {
+                                    let count = tools_val
+                                        .get("tools")
+                                        .and_then(|v| v.as_array())
+                                        .map(|a| a.len())
+                                        .unwrap_or(0);
+                                    (
+                                        true,
+                                        format!("connected MCP stdio ({count} tools via {})", bin.display()),
+                                    )
+                                }
+                                Err(e) => (false, format!("MCP tools/list failed: {e}")),
+                            },
+                            Err(e) => (false, format!("MCP handshake failed: {e}")),
+                        }
+                    } else {
+                        (
+                            true,
+                            format!(
+                                "binary ready at {} (raise rung to Rung2+ to run live stdio handshake)",
+                                bin.display()
+                            ),
+                        )
+                    }
+                } else {
+                    (false, format!("binary '{}' not found on PATH", conn.target))
+                }
+            }
+            "cli-tool" => {
+                if let Some(bin) = find_binary(&conn.target) {
+                    (true, format!("binary ready at {}", bin.display()))
+                } else {
+                    (false, format!("binary '{}' not found on PATH", conn.target))
+                }
+            }
+            "openai-provider" | "mcp-http" | "webhook-out" => {
+                if let Some(host_port) = extract_host_port(&conn.target) {
+                    if tcp_probe_fast(&host_port, Duration::from_millis(180)) {
+                        (true, format!("TCP reachable at {host_port}"))
+                    } else {
+                        (false, format!("endpoint not reachable at {host_port}"))
+                    }
+                } else {
+                    (false, format!("unparseable URL '{}'", conn.target))
+                }
+            }
+            other => (false, format!("unsupported connector kind '{other}'")),
+        };
+
+        let latency_ms = start.elapsed().as_millis() as i64;
+        Ok(JsonValue::obj(vec![
+            ("id", JsonValue::Str(conn.id)),
+            ("ok", JsonValue::Bool(ok)),
+            ("latency_ms", JsonValue::Int(latency_ms)),
+            ("message", JsonValue::Str(message)),
+        ]))
+    }
+
     /// Invoke a tool under strict `honest-auth` rung verification & `SPHIST/1` sealing.
     pub fn invoke_tool(
         &self,
@@ -626,6 +923,121 @@ pub fn epoch_secs() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
+}
+
+fn build_settings_json(guard: &RuntimeState) -> JsonValue {
+    let primary = guard
+        .tools
+        .memory
+        .as_ref()
+        .map(|m| m.config.primary_provider.clone())
+        .or_else(|| guard.tools.coop_base_url.clone())
+        .unwrap_or_else(|| "kolibry".to_string());
+    let model = guard
+        .tools
+        .memory
+        .as_ref()
+        .map(|m| m.config.default_model.clone())
+        .or_else(|| guard.tools.coop_model.clone())
+        .unwrap_or_else(|| "kolibry-pack5".to_string());
+    let home_dir = guard
+        .tools
+        .memory
+        .as_ref()
+        .map(|m| m.home_dir.display().to_string())
+        .unwrap_or_default();
+    JsonValue::obj(vec![
+        ("primary_provider", JsonValue::Str(primary)),
+        ("default_model", JsonValue::Str(model)),
+        ("default_rung", JsonValue::Int(guard.session_token.max_rung as i64)),
+        (
+            "default_rung_label",
+            JsonValue::Str(guard.session_token.max_rung.as_str().to_string()),
+        ),
+        (
+            "fallback_providers",
+            JsonValue::Arr(
+                guard
+                    .fallback_providers
+                    .iter()
+                    .map(|s| JsonValue::Str(s.clone()))
+                    .collect(),
+            ),
+        ),
+        (
+            "denied_programs",
+            JsonValue::Arr(
+                guard
+                    .tools
+                    .policy
+                    .denied_programs
+                    .iter()
+                    .map(|s| JsonValue::Str(s.clone()))
+                    .collect(),
+            ),
+        ),
+        (
+            "allowed_programs",
+            JsonValue::Arr(
+                guard
+                    .tools
+                    .policy
+                    .allowed_programs
+                    .iter()
+                    .map(|s| JsonValue::Str(s.clone()))
+                    .collect(),
+            ),
+        ),
+        (
+            "workspace_root",
+            JsonValue::Str(guard.tools.workspace_root.display().to_string()),
+        ),
+        ("home_dir", JsonValue::Str(home_dir)),
+        ("memory_ready", JsonValue::Bool(guard.tools.memory.is_some())),
+    ])
+}
+
+fn probe_connector_quick(c: &ConnectorConfig) -> (bool, String) {
+    match c.kind.as_str() {
+        "mcp-stdio" | "cli-tool" => {
+            if let Some(p) = find_binary(&c.target) {
+                (true, format!("bin: {}", p.display()))
+            } else {
+                (false, format!("binary '{}' not on PATH", c.target))
+            }
+        }
+        "openai-provider" | "mcp-http" | "webhook-out" => {
+            if (c.target.starts_with("http://127.0.0.1:")
+                || c.target.starts_with("http://localhost:"))
+                && let Some(hp) = extract_host_port(&c.target)
+            {
+                if tcp_probe_fast(&hp, Duration::from_millis(40)) {
+                    return (true, format!("listening at {hp}"));
+                }
+                return (false, format!("not listening on {hp}"));
+            }
+            (false, format!("remote endpoint {}", c.target))
+        }
+        other => (false, format!("kind '{other}'")),
+    }
+}
+
+fn extract_host_port(url: &str) -> Option<String> {
+    let trimmed = url.trim();
+    let (default_port, rest) = if let Some(r) = trimmed.strip_prefix("http://") {
+        (80u16, r)
+    } else {
+        (443u16, trimmed.strip_prefix("https://")?)
+    };
+    let authority = rest.split('/').next()?;
+    if authority.is_empty() {
+        return None;
+    }
+    if authority.contains(':') {
+        Some(authority.to_string())
+    } else {
+        Some(format!("{authority}:{default_port}"))
+    }
 }
 
 fn epoch_ms() -> u64 {
