@@ -11,6 +11,118 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const MAX_READ_FILE_BYTES: u64 = 4 * 1024 * 1024;
+pub const MAX_TOOL_OUTPUT_BYTES: usize = 16 * 1024;
+
+/// Reject direct reads/searches on credential or private key paths (Lethal Trifecta defense).
+pub fn is_sensitive_path(path: &Path) -> bool {
+    let fname = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if fname == ".env"
+        || fname.starts_with(".env.")
+        || fname.ends_with(".pem")
+        || fname.ends_with(".key")
+        || fname == "id_rsa"
+        || fname == "id_ed25519"
+        || fname == "credentials.json"
+        || (fname.contains("firebase-adminsdk") && fname.ends_with(".json"))
+    {
+        return true;
+    }
+    let comps: Vec<String> = path
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().to_ascii_lowercase())
+        .collect();
+    comps
+        .windows(2)
+        .any(|w| w[0] == ".aristotele" && w[1] == "secrets")
+}
+
+/// Redact common private key blocks / API tokens and cap output at a clean UTF-8 boundary.
+pub fn sanitize_and_cap_tool_output(raw: &str, max_bytes: usize) -> String {
+    let mut redacted = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(start) = rest.find("-----BEGIN ") {
+        redacted.push_str(&rest[..start]);
+        let after = &rest[start..];
+        if let Some(hdr_end) = after.find("-----") {
+            let after_hdr = &after[hdr_end..];
+            if after.lines().next().unwrap_or("").contains("PRIVATE KEY")
+                && let Some(end_rel) = after_hdr.find("-----END ")
+                && let Some(tail_rel) = after_hdr[end_rel..].find("-----")
+            {
+                let close_end = end_rel + tail_rel + 5;
+                let total_skip = (hdr_end + close_end).min(after.len());
+                redacted.push_str("[REDACTED_PRIVATE_KEY]");
+                rest = &after[total_skip..];
+                continue;
+            }
+        }
+        redacted.push_str("-----BEGIN ");
+        rest = &rest[start + 11..];
+    }
+    redacted.push_str(rest);
+
+    let prefixes: &[(&str, usize)] = &[
+        ("sk-ant-", 20),
+        ("sk-", 20),
+        ("hf_", 16),
+        ("ghp_", 20),
+        ("xoxb-", 16),
+        ("xoxp-", 16),
+        ("xoxa-", 16),
+        ("xoxr-", 16),
+        ("xoxs-", 16),
+    ];
+
+    let bytes = redacted.as_bytes();
+    let mut out = String::with_capacity(redacted.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let mut matched: Option<(usize, usize)> = None;
+        let prev_ok =
+            i == 0 || (!bytes[i - 1].is_ascii_alphanumeric() && bytes[i - 1] != b'-' && bytes[i - 1] != b'_');
+        if prev_ok {
+            for &(pfx, min_len) in prefixes {
+                if bytes[i..].starts_with(pfx.as_bytes()) {
+                    let mut j = i + pfx.len();
+                    while j < bytes.len()
+                        && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_' || bytes[j] == b'-')
+                    {
+                        j += 1;
+                    }
+                    if j - i >= min_len {
+                        matched = Some((i, j));
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some((_, end)) = matched {
+            out.push_str("[REDACTED_SECRET]");
+            i = end;
+        } else {
+            let ch = redacted[i..].chars().next().unwrap_or('\0');
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+
+    if out.len() <= max_bytes {
+        return out;
+    }
+    let suffix = "\n...[truncated by harness: output exceeded 16 KiB attention budget]";
+    let budget = max_bytes.saturating_sub(suffix.len());
+    let mut end = budget.min(out.len());
+    while end > 0 && !out.is_char_boundary(end) {
+        end -= 1;
+    }
+    out.truncate(end);
+    out.push_str(suffix);
+    out
+}
 
 #[derive(Copy, Clone, Debug)]
 pub struct ToolSpec {
@@ -203,8 +315,28 @@ pub fn resolve_jailed_path(workspace_root: &Path, user_path: &str) -> Result<Pat
     Ok(canon)
 }
 
+fn resolve_safe_workspace_path(root: &Path, user_path: &str) -> Result<PathBuf, String> {
+    let target = resolve_jailed_path(root, user_path)?;
+    if is_sensitive_path(&target) {
+        return Err(format!(
+            "access refused: sensitive secret file '{}' cannot be accessed into agent context",
+            target.display()
+        ));
+    }
+    Ok(target)
+}
+
 impl ToolRuntime {
     pub fn execute_workspace_or_compute(
+        &self,
+        name: &str,
+        args: &JsonValue,
+    ) -> Result<String, String> {
+        self.execute_workspace_or_compute_inner(name, args)
+            .map(|out| sanitize_and_cap_tool_output(&out, MAX_TOOL_OUTPUT_BYTES))
+    }
+
+    fn execute_workspace_or_compute_inner(
         &self,
         name: &str,
         args: &JsonValue,
@@ -229,7 +361,7 @@ impl ToolRuntime {
                     .and_then(|v| v.as_u64())
                     .unwrap_or(3)
                     .min(6) as usize;
-                let target = resolve_jailed_path(&self.workspace_root, rel)?;
+                let target = resolve_safe_workspace_path(&self.workspace_root, rel)?;
                 let mut lines = Vec::new();
                 collect_tree(&target, &target, 0, max_depth, &mut lines, 200)?;
                 Ok(lines.join("\n"))
@@ -239,7 +371,7 @@ impl ToolRuntime {
                     .get("path")
                     .and_then(|v| v.as_str())
                     .ok_or_else(|| "missing required string argument 'path'".to_string())?;
-                let target = resolve_jailed_path(&self.workspace_root, rel)?;
+                let target = resolve_safe_workspace_path(&self.workspace_root, rel)?;
                 let meta = fs::metadata(&target)
                     .map_err(|e| format!("failed inspecting {}: {e}", target.display()))?;
                 if meta.len() > MAX_READ_FILE_BYTES {
@@ -288,7 +420,7 @@ impl ToolRuntime {
                     .and_then(|v| v.as_u64())
                     .unwrap_or(40)
                     .min(100) as usize;
-                let target = resolve_jailed_path(&self.workspace_root, rel)?;
+                let target = resolve_safe_workspace_path(&self.workspace_root, rel)?;
                 let mut matches = Vec::new();
                 search_dir(&target, &target, query, &mut matches, max_matches)?;
                 Ok(if matches.is_empty() {
@@ -302,7 +434,7 @@ impl ToolRuntime {
                     .get("path")
                     .and_then(|v| v.as_str())
                     .ok_or_else(|| "missing required string argument 'path'".to_string())?;
-                let target = resolve_jailed_path(&self.workspace_root, rel)?;
+                let target = resolve_safe_workspace_path(&self.workspace_root, rel)?;
                 let insp = KolibryEngine::inspect_model_file(&target)?;
                 Ok(format!(
                     "format={} arch={} maple_moe={} tq1_0={} tq2_0={} tensors={} kv={} file_bytes={} total_tensor_bytes={} samples=[{}]",
@@ -474,7 +606,7 @@ impl ToolRuntime {
                     out.status.code().unwrap_or(-1),
                     String::from_utf8_lossy(&out.stdout)
                 );
-                Ok(truncate_utf8(combined, 16 * 1024))
+                Ok(combined)
             }
             "run_command" => {
                 let prog = args
@@ -500,7 +632,7 @@ impl ToolRuntime {
                 let stderr = String::from_utf8_lossy(&out.stderr);
                 let code = out.status.code().unwrap_or(-1);
                 let combined = format!("exit_code={code}\n--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}");
-                Ok(truncate_utf8(combined, 16 * 1024))
+                Ok(combined)
             }
             "coop_llm_query" => {
                 let prompt = args
@@ -570,6 +702,9 @@ fn collect_tree(
         if is_dir && should_skip_dir(&name) {
             continue;
         }
+        if !is_dir && is_sensitive_path(&path) {
+            continue;
+        }
         let rel = path.strip_prefix(root).unwrap_or(&path);
         let suffix = if is_dir { "/" } else { "" };
         out.push(format!("{}{}", rel.display(), suffix));
@@ -614,6 +749,9 @@ fn search_dir(
                 search_dir(root, &path, query, out, limit)?;
             }
         } else if ft.is_file() {
+            if is_sensitive_path(&path) {
+                continue;
+            }
             let meta = match entry.metadata() {
                 Ok(m) => m,
                 Err(_) => continue,
@@ -635,19 +773,6 @@ fn search_dir(
         }
     }
     Ok(())
-}
-
-fn truncate_utf8(mut s: String, max_bytes: usize) -> String {
-    if s.len() <= max_bytes {
-        return s;
-    }
-    let mut end = max_bytes;
-    while end > 0 && !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    s.truncate(end);
-    s.push_str("\n...[truncated]");
-    s
 }
 
 #[cfg(test)]
@@ -699,6 +824,41 @@ mod tests {
             &JsonValue::obj(vec![("query", JsonValue::Str("--help".to_string()))]),
         );
         assert!(bad.is_err());
+
+        fs::write(tmp.join(".env"), "API_KEY=hf_secret12345678901234").unwrap();
+        fs::write(tmp.join("firebase-adminsdk-dev.json"), "{\"private_key\":\"x\"}").unwrap();
+        let env_denied = rt.execute_workspace_or_compute(
+            "read_file",
+            &JsonValue::obj(vec![("path", JsonValue::Str(".env".to_string()))]),
+        );
+        assert!(env_denied.is_err());
+        let sdk_denied = rt.execute_workspace_or_compute(
+            "read_file",
+            &JsonValue::obj(vec![(
+                "path",
+                JsonValue::Str("firebase-adminsdk-dev.json".to_string()),
+            )]),
+        );
+        assert!(sdk_denied.is_err());
+
+        let dirty = format!(
+            concat!(
+                "-----BEGIN ",
+                "PRIVATE KEY-----\nMIIEvQIBADAN\n-----END ",
+                "PRIVATE KEY-----\n",
+                "key1=sk-abcdefghijklmnopqrstuvwx key2=hf_abcdef1234567890\n",
+                "task-normal-word=ok\n{}"
+            ),
+            "x".repeat(20_000)
+        );
+        let cleaned = sanitize_and_cap_tool_output(&dirty, MAX_TOOL_OUTPUT_BYTES);
+        assert!(cleaned.len() <= MAX_TOOL_OUTPUT_BYTES);
+        assert!(cleaned.contains("[REDACTED_PRIVATE_KEY]"));
+        assert!(!cleaned.contains("MIIEvQIBADAN"));
+        assert!(!cleaned.contains("sk-abcdefghijklmnopqrstuvwx"));
+        assert!(!cleaned.contains("hf_abcdef1234567890"));
+        assert!(cleaned.contains("task-normal-word=ok"));
+        assert!(cleaned.contains("truncated by harness"));
 
         let _ = fs::remove_dir_all(&tmp);
         let _ = fs::remove_dir_all(&outside);

@@ -30,3 +30,31 @@ jobs:
       - run: >
           RUSTFLAGS="" cargo check --target aarch64-unknown-none
           -p aristotele-spherepop -p aristotele-beehive -p aristotele-hiverl --no-default-features
+
+  harness-parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          src = Path("crates/aristotele-ayefire/src/webapp.rs").read_text(encoding="utf-8")
+          m = re.search(r'pub const WEBAPP_HTML: &str = r####"(.*?)"####;', src, re.S)
+          assert m, "WEBAPP_HTML marker missing"
+          expected = m.group(1).replace("__ARISTOTELE_CSRF_TOKEN__", "")
+          for p in [Path("docs/studio.html"), Path("firebase-app/public/index.html")]:
+              assert p.read_text(encoding="utf-8") == expected, f"Parity drift in {p}"
+          print("Studio HTML single-source parity verified.")
+          PY
+      - run: cd firebase-app && npm run check
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --manifest-path adk-agent-loop/Cargo.toml
+      - run: |
+          if grep -RInE --exclude-dir=.git --exclude-dir=target "BEGIN [A-Z ]*PRIVATE KEY|\"private_key_id\"" .; then
+            echo "Secret scan failed!"
+            exit 1
+          fi

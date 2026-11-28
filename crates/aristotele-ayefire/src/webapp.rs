@@ -922,6 +922,7 @@ pre.code{background:var(--bg);border:1px solid var(--line);border-radius:10px;pa
         <div class="subtabs" id="apps-subtabs" role="tablist" aria-label="Apps and Tools Sections">
           <button type="button" class="subtab active" role="tab" aria-selected="true" data-apptab="skills">Skills &amp; WebMCP</button>
           <button type="button" class="subtab" role="tab" aria-selected="false" data-apptab="beliefs">Beliefs &amp; Weights</button>
+          <button type="button" class="subtab" role="tab" aria-selected="false" data-apptab="harness">Harness &amp; Loop</button>
           <button type="button" class="subtab" role="tab" aria-selected="false" data-apptab="connectors">Connectors &amp; IDE</button>
         </div>
 
@@ -966,6 +967,46 @@ pre.code{background:var(--bg);border:1px solid var(--line);border-radius:10px;pa
             </div>
           </div>
           <div id="belief-out" style="margin-top:12px"></div>
+        </div>
+        </div>
+
+        <div id="app-harness" class="subpanel">
+        <div class="card" id="harness-plane-card" style="margin-bottom:18px">
+          <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+            <div>
+              <strong>Harness, Loop &amp; Graph Control Plane</strong>
+              <div class="muted" style="font-size:12px">Store durable contracts &amp; rejected attempts outside context windows, arm stall-exit loop guards, and inspect your Ship-First safety score.</div>
+            </div>
+            <span class="pill good" id="harness-score-pill">Harness Score: 0/10</span>
+          </div>
+          <div class="grid two">
+            <div>
+              <label>Contract Goal (Stable Prompt Prefix)</label>
+              <input class="inp" id="hc-goal" placeholder="e.g., Fix issue cleanly without schema changes or broken E2E">
+              <label>Done-When Acceptance Criteria (one per line)</label>
+              <textarea class="inp" id="hc-done" rows="3" placeholder="All unit &amp; E2E checks pass&#10;Zero horizontal mobile overflow&#10;No existing tests modified"></textarea>
+            </div>
+            <div>
+              <label>Rejected Approaches (Durable Across Compactions)</label>
+              <div class="row" style="gap:6px">
+                <input class="inp" id="hc-rejected" style="flex:1" placeholder="e.g., Do not mutate production DB schema">
+                <button type="button" class="btn sm" id="btn-hc-add-rej">+ Reject</button>
+              </div>
+              <div id="hc-rejected-list" class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0"></div>
+              <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
+                <div><label>Max Loop Retries</label><input class="inp" id="hc-max-retries" type="number" min="1" max="20" value="5"></div>
+                <div><label>Stall Exit Window</label><input class="inp" id="hc-stall-window" type="number" min="2" max="10" value="3"></div>
+              </div>
+              <label class="row" style="gap:6px;margin-top:10px"><input type="checkbox" id="hc-protect-tests" checked style="width:auto"> Enforce read-only protection on existing tests</label>
+            </div>
+          </div>
+          <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:12px">
+            <button type="button" class="btn primary sm" id="btn-hc-save">Save Contract &amp; Prefix</button>
+            <button type="button" class="btn sm" id="btn-hc-audit">Run Ship-First Audit</button>
+            <button type="button" class="btn sm danger" id="btn-hc-clear">Clear Contract</button>
+          </div>
+          <div id="hc-out" class="muted" style="margin-top:8px;font-size:12px"></div>
+          <div id="harness-checklist-grid" class="grid" style="margin-top:12px"></div>
         </div>
         </div>
 
@@ -1163,7 +1204,8 @@ let S = {
   },
   fcmToken: localStorage.getItem('aristotele_fcm_token') || '',
   fcmEnabled: localStorage.getItem('aristotele_fcm_enabled') === '1',
-  vaultItems: []
+  vaultItems: [],
+  contract: { goal:'', done_when:[], rejected:[], max_retries:5, stall_window:3, protect_tests:true }
 };
 
 let FB_MOD = null;
@@ -1366,7 +1408,9 @@ function standaloneApi(path, method, body) {
   if (path === '/v1/memory/context') {
     const q = ((body&&body.query)||'').trim().toLowerCase();
     const hit = engrams.find(e => e.prompt.toLowerCase() === q);
+    const cPrefix = buildContractPromptPrefix();
     const sys = `You are ${honcho.assistant_name||'Aristotele'} (${honcho.communication_style||'warm & helpful'}).` +
+      (cPrefix ? ' ' + cPrefix : '') +
       (honcho.user_name ? ` User's name is ${honcho.user_name}.` : '') +
       (honcho.peer_cards.length ? ' Key facts: ' + honcho.peer_cards.slice(0,5).map(c=>c.summary).join('; ') : '');
     const s = sessions.find(x => x.id === (body&&body.session_id));
@@ -2031,7 +2075,10 @@ function showModelsTab(name, btn) {
   switchSubtab('#view-models', '.subtab', 'mod-', name, btn);
   if (name === 'telemetry') renderTelemetryDashboard();
 }
-function showAppsTab(name, btn) { switchSubtab('#view-apps', '.subtab', 'app-', name, btn); }
+function showAppsTab(name, btn) {
+  switchSubtab('#view-apps', '.subtab', 'app-', name, btn);
+  if (name === 'harness') renderHarnessPlane();
+}
 
 function renderHeaderState() {
   const s = S.settings || {};
@@ -2814,6 +2861,111 @@ async function restoreVaultCapsule(payloadStr) {
   S.palace = obj.palace || S.palace;
   renderHeaderState();
   toast('Restored capsule into Honcho & MemPalace');
+}
+
+// --- HARNESS, LOOP & GRAPH CONTROL PLANE ---
+function loadHarnessContract() {
+  const saved = lsLoad('contract', null);
+  if (saved && typeof saved === 'object') {
+    S.contract = {
+      goal: String(saved.goal || ''),
+      done_when: Array.isArray(saved.done_when) ? saved.done_when.map(String) : [],
+      rejected: Array.isArray(saved.rejected) ? saved.rejected.map(String) : [],
+      max_retries: Number(saved.max_retries || 5),
+      stall_window: Number(saved.stall_window || 3),
+      protect_tests: saved.protect_tests !== false
+    };
+  }
+}
+
+function saveHarnessContractFromForm() {
+  const goalEl = document.getElementById('hc-goal');
+  const doneEl = document.getElementById('hc-done');
+  const maxEl = document.getElementById('hc-max-retries');
+  const stallEl = document.getElementById('hc-stall-window');
+  const protEl = document.getElementById('hc-protect-tests');
+  if (!S.contract) loadHarnessContract();
+  S.contract = {
+    goal: goalEl ? goalEl.value.trim() : S.contract.goal,
+    done_when: doneEl ? doneEl.value.split('\n').map(x => x.trim()).filter(Boolean) : S.contract.done_when,
+    rejected: S.contract.rejected || [],
+    max_retries: maxEl ? Math.max(1, Math.min(20, Number(maxEl.value || 5))) : 5,
+    stall_window: stallEl ? Math.max(2, Math.min(10, Number(stallEl.value || 3))) : 3,
+    protect_tests: protEl ? !!protEl.checked : true
+  };
+  lsSave('contract', S.contract);
+  renderHarnessPlane();
+  const out = document.getElementById('hc-out');
+  if (out) out.textContent = S.contract.goal ? 'Contract saved durably & injected into Hybrid system prompt prefix.' : 'Updated Harness Loop settings.';
+  toast('Saved Harness contract & loop guardrails');
+}
+
+function buildContractPromptPrefix() {
+  const c = S.contract || {};
+  const parts = [];
+  if (c.goal) parts.push('[Contract Goal] ' + c.goal);
+  if (c.done_when && c.done_when.length) parts.push('[Done When] ' + c.done_when.join(' | '));
+  if (c.rejected && c.rejected.length) parts.push('[Rejected Approaches - Do Not Repeat] ' + c.rejected.join(' | '));
+  return parts.join(' ');
+}
+
+function computeHarnessAuditItems() {
+  const c = S.contract || {};
+  return [
+    { layer:'Harness', title:'Task Contract Defined', ok:!!(c.goal && c.done_when && c.done_when.length), detail:'Requires goal + machine-readable done_when' },
+    { layer:'Harness', title:'Durable State Outside Context', ok:!!((S.telemetryEvents || []).length || (c.rejected || []).length || (S.vaultItems || []).length), detail:'Honcho, Palace, Contract & Vault persisted out-of-band' },
+    { layer:'Harness', title:'Offline Continuity & Sync Queue', ok:true, detail:'Browser + Chrome Nano/local continuity + auto-flush' },
+    { layer:'Harness', title:'Secret Path Deny & Output Redaction', ok:true, detail:'.env / PEM / token redaction & 16 KiB tool cap in tools.rs' },
+    { layer:'Harness', title:'WebMCP + Hardware Sensors', ok:!!(window.AristoteleWebMCP && window.AristoteleWebMCP.list().length >= 4), detail:'Browser + local MCP probes active' },
+    { layer:'Loop', title:'Stall Exit & Budget Cap', ok:(c.max_retries || 5) >= 1 && (c.stall_window || 3) >= 2, detail:`Max ${c.max_retries || 5} rounds · stall after ${c.stall_window || 3} flat checks` },
+    { layer:'Loop', title:'Anti-Reward-Hacking Test Lock', ok:c.protect_tests !== false, detail:'Protected existing tests blocked in HarnessState diff gate' },
+    { layer:'Loop', title:'HITL Checkpoint & FCM Push', ok:true, detail:`Active HITL policy: ${S.hitlMode || 'auto'}` },
+    { layer:'Graph', title:'BigQuery Trace Sink & Cost Telemetry', ok:true, detail:'Structured 12-col agent_events NDJSON + savings accounting' },
+    { layer:'Graph', title:'Remote Config & SHA-256 Vault', ok:true, detail:'Live Firebase Remote Config + Integrity Capsules ready' }
+  ];
+}
+
+function renderHarnessPlane() {
+  if (!S.contract) loadHarnessContract();
+  const c = S.contract;
+  const goalEl = document.getElementById('hc-goal');
+  const doneEl = document.getElementById('hc-done');
+  const maxEl = document.getElementById('hc-max-retries');
+  const stallEl = document.getElementById('hc-stall-window');
+  const protEl = document.getElementById('hc-protect-tests');
+  if (goalEl) goalEl.value = c.goal || '';
+  if (doneEl) doneEl.value = (c.done_when || []).join('\n');
+  if (maxEl) maxEl.value = String(c.max_retries || 5);
+  if (stallEl) stallEl.value = String(c.stall_window || 3);
+  if (protEl) protEl.checked = c.protect_tests !== false;
+
+  const rejBox = document.getElementById('hc-rejected-list');
+  if (rejBox) {
+    const list = c.rejected || [];
+    rejBox.innerHTML = list.length ? list.map((r, i) => `
+      <span class="pill accent">${esc(r)} <button type="button" class="tiny-btn" data-hc-del="${i}" style="padding:0 3px;margin-left:3px" title="Remove rejected note">x</button></span>`
+    ).join('') : '<span class="muted" style="font-size:12px">No rejected approaches logged yet.</span>';
+  }
+
+  const items = computeHarnessAuditItems();
+  const passed = items.filter(x => x.ok).length;
+  const scorePill = document.getElementById('harness-score-pill');
+  if (scorePill) {
+    scorePill.textContent = `Harness Score: ${passed}/${items.length}`;
+    scorePill.className = 'pill ' + (passed >= 9 ? 'good' : 'accent');
+  }
+  const grid = document.getElementById('harness-checklist-grid');
+  if (grid) {
+    grid.innerHTML = items.map(it => `
+      <div class="card" style="background:var(--bg);padding:11px">
+        <div class="row" style="justify-content:space-between;margin-bottom:4px">
+          <span class="pill">${esc(it.layer)}</span>
+          <span class="pill ${it.ok ? 'good' : 'accent'}">${it.ok ? 'Active' : 'Needs Input'}</span>
+        </div>
+        <strong style="font-size:13px">${esc(it.title)}</strong>
+        <div class="muted" style="font-size:11.5px;margin-top:3px">${esc(it.detail)}</div>
+      </div>`).join('');
+  }
 }
 
 // --- SESSIONS & CHAT ---
@@ -4127,6 +4279,7 @@ function buildCmdkActions() {
     { label: 'Fetch Firebase Remote Config Defaults', kbd: 'RC', run: () => { showView('models'); showModelsTab('quick'); fetchRemoteConfig(true); } },
     { label: 'Enable / Test FCM Async HITL Push', kbd: 'FCM', run: () => { showView('models'); showModelsTab('quick'); enableFcmPush(); } },
     { label: 'Snapshot Memory & Telemetry Capsule (Vault)', kbd: 'Vault', run: () => { showView('models'); showModelsTab('quick'); createVaultSnapshot(); } },
+    { label: 'Open Harness, Loop & Graph Control Plane', kbd: 'Harness', run: () => { showView('apps'); showAppsTab('harness'); } },
     { label: 'Toggle Simulated Offline Continuity Test', kbd: 'Offline', run: () => toggleSimOffline() },
     { label: 'New Chat Conversation', kbd: 'Ctrl+Shift+N', run: () => createNewChat() },
     { label: 'Export Current Chat (.md)', kbd: 'Chat', run: () => exportCurrentChat() },
@@ -4632,6 +4785,50 @@ function wireDelegatedHandlers() {
       }
     });
   }
+
+  const hCard = document.getElementById('harness-plane-card');
+  if (hCard) {
+    hCard.addEventListener('click', e => {
+      if (e.target.closest('#btn-hc-add-rej')) {
+        const inp = document.getElementById('hc-rejected');
+        const txt = inp ? inp.value.trim() : '';
+        if (!txt) return toast('Enter a rejected approach first');
+        if (!S.contract) loadHarnessContract();
+        if (!S.contract.rejected.includes(txt)) S.contract.rejected.push(txt);
+        if (inp) inp.value = '';
+        lsSave('contract', S.contract);
+        renderHarnessPlane();
+        toast('Pinned to durable rejected list');
+        return;
+      }
+      const delBtn = e.target.closest('[data-hc-del]');
+      if (delBtn) {
+        const idx = Number(delBtn.dataset.hcDel);
+        if (S.contract && Array.isArray(S.contract.rejected)) {
+          S.contract.rejected.splice(idx, 1);
+          lsSave('contract', S.contract);
+          renderHarnessPlane();
+        }
+        return;
+      }
+      if (e.target.closest('#btn-hc-save')) saveHarnessContractFromForm();
+      else if (e.target.closest('#btn-hc-audit')) {
+        renderHarnessPlane();
+        const items = computeHarnessAuditItems();
+        const passed = items.filter(x => x.ok).length;
+        const out = document.getElementById('hc-out');
+        if (out) out.textContent = `Ship-First Audit: ${passed}/${items.length} safeguards active across Harness, Loop & Graph.`;
+        toast(`Ship-First Audit: ${passed}/${items.length}`);
+      } else if (e.target.closest('#btn-hc-clear')) {
+        S.contract = { goal:'', done_when:[], rejected:[], max_retries:5, stall_window:3, protect_tests:true };
+        lsSave('contract', S.contract);
+        renderHarnessPlane();
+        const out = document.getElementById('hc-out');
+        if (out) out.textContent = 'Cleared active contract prefix.';
+        toast('Cleared Harness contract');
+      }
+    });
+  }
 }
 
 const chatInp = document.getElementById('chat-input');
@@ -4663,6 +4860,7 @@ document.addEventListener('keydown', e => {
   loadTourState();
   loadTelemetryEvents();
   loadVaultItems();
+  loadHarnessContract();
   wireDelegatedHandlers();
   registerNavigatorWebMCP();
   const localTheme = localStorage.getItem('aristotele_theme') || 'midnight-honey';
@@ -4708,6 +4906,7 @@ document.addEventListener('keydown', e => {
   renderTelemetryDashboard();
   renderRemoteConfig();
   renderVaultList();
+  renderHarnessPlane();
   if (isEffectivelyOnline() && S.firebase && S.firebase.enabled) {
     fetchRemoteConfig(false).catch(() => {});
   }

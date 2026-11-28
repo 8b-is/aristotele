@@ -4,6 +4,7 @@
 //! workspace tools, and `SPHIST/1` runtime.
 
 pub mod ecosystem;
+pub mod harness;
 pub mod http;
 pub mod json;
 pub mod mcp;
@@ -17,6 +18,7 @@ pub mod tools;
 pub mod webapp;
 
 pub use ecosystem::*;
+pub use harness::*;
 pub use http::*;
 pub use json::*;
 pub use mcp::*;
