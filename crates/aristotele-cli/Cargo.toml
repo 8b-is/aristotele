@@ -1,0 +1,17 @@
+[package]
+name = "aristotele-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "aristotele"
+path = "src/main.rs"
+
+[dependencies]
+aristotele-spherepop = { path = "../aristotele-spherepop" }
+aristotele-beehive = { path = "../aristotele-beehive" }
+aristotele-hiverl = { path = "../aristotele-hiverl" }
+aristotele-engine = { path = "../aristotele-engine" }
+aristotele-ayefire = { path = "../aristotele-ayefire" }
+kolibry-core = { path = "../../../kolibry/crates/kolibry-core" }

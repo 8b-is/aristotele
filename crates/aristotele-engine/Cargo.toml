@@ -1,0 +1,11 @@
+[package]
+name = "aristotele-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+kolibry-core = { path = "../../../kolibry/crates/kolibry-core" }
+kolibry-asm = { path = "../../../kolibry/crates/kolibry-asm" }
+kolibry-gguf = { path = "../../../kolibry/crates/kolibry-gguf" }
+kolibry-gpu = { path = "../../../kolibry/crates/kolibry-gpu", features = ["std"] }
